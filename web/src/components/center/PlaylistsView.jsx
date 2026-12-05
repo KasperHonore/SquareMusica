@@ -150,7 +150,11 @@ export function PlaylistsView({
             {album.name}
           </div>
           <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
-            {album.spotifyUrl ? 'Spotify' : 'Playlist'}
+            {album.spotifyUrl?.includes('youtube.com')
+              ? 'YouTube'
+              : album.spotifyUrl
+                ? 'Spotify'
+                : 'Playlist'}
           </div>
         </button>
       ))}

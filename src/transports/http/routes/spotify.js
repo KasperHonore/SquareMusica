@@ -2,9 +2,9 @@ import { Router } from 'express';
 import {
   parseSpotifyUrl,
   getPublicAlbum,
-  getPublicPlaylist,
-  isSpotifyConfigured
+  getPublicPlaylist
 } from '../../../integrations/spotify.js';
+import { normalizePlaylistUrl, getPlaylistInfo } from '../../../integrations/youtube.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 const router = Router();
@@ -20,8 +20,21 @@ router.get('/info', authMiddleware, async (req, res) => {
     return res.status(400).json({ error: 'URL is required' });
   }
 
-  if (!isSpotifyConfigured()) {
-    return res.status(503).json({ error: 'Spotify not configured' });
+  // YouTube playlists can be saved too. The canonical URL is returned so the
+  // client stores that rather than a watch?v=...&list=... link.
+  const youtubeUrl = normalizePlaylistUrl(url);
+  if (youtubeUrl) {
+    const info = await getPlaylistInfo(youtubeUrl);
+    if (!info) {
+      return res.status(404).json({ error: 'YouTube playlist not found' });
+    }
+    return res.json({
+      type: 'youtube',
+      url: youtubeUrl,
+      name: info.name,
+      images: info.thumbnail ? [{ url: info.thumbnail }] : [],
+      trackCount: info.trackCount
+    });
   }
 
   const parsed = parseSpotifyUrl(url);

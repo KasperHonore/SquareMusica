@@ -677,6 +677,30 @@ export class DatabaseManager {
     }
   }
 
+  getSetting(key) {
+    try {
+      const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+      return row ? row.value : null;
+    } catch (error) {
+      logger.error('[Database] getSetting failed:', error.message);
+      return null;
+    }
+  }
+
+  setSetting(key, value) {
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+        )
+        .run(key, String(value));
+      return true;
+    } catch (error) {
+      logger.error('[Database] setSetting failed:', error.message);
+      return false;
+    }
+  }
+
   close() {
     this.db.close();
   }

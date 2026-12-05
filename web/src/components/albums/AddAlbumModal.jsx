@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { MusicNote } from '../icons';
 
 /**
  * Close icon for modal
@@ -44,6 +45,16 @@ function AlbumIcon({ size = 24, className = '' }) {
       <line x1="12" y1="19" x2="12" y2="22" />
     </svg>
   );
+}
+
+const INVALID_URL_MESSAGE = 'Please enter a Spotify or YouTube playlist URL';
+
+function isYouTubeUrl(url) {
+  return /(^|\.|\/\/)(youtube\.com|youtu\.be)\//.test(url) && url.includes('list=');
+}
+
+function isSupportedUrl(url) {
+  return url.includes('spotify.com') || url.startsWith('spotify:') || isYouTubeUrl(url);
 }
 
 /**
@@ -95,7 +106,9 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
   const [albumName, setAlbumName] = useState('');
   const [coverImage, setCoverImage] = useState('');
   const [trackCount, setTrackCount] = useState(0);
-  const [contentType, setContentType] = useState(''); // 'album' or 'playlist'
+  const [contentType, setContentType] = useState(''); // 'album', 'playlist' or 'youtube'
+  // Canonical URL from the server (YouTube links are normalized); saved instead of the input.
+  const [resolvedUrl, setResolvedUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [error, setError] = useState('');
@@ -112,6 +125,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
       setCoverImage('');
       setTrackCount(0);
       setContentType('');
+      setResolvedUrl('');
       setIsLoading(false);
       setError('');
       setMetadataLoaded(false);
@@ -129,11 +143,12 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
     const controller = new AbortController();
 
     const fetchMetadata = async () => {
-      // Check if it looks like a Spotify URL
-      if (!spotifyUrl.includes('spotify.com') && !spotifyUrl.startsWith('spotify:')) {
+      // Check if it looks like a Spotify or YouTube playlist URL
+      if (!isSupportedUrl(spotifyUrl)) {
         if (spotifyUrl.trim()) {
-          setError('Please enter a valid Spotify URL');
+          setError(INVALID_URL_MESSAGE);
         }
+        setResolvedUrl('');
         setMetadataLoaded(false);
         setAlbumName('');
         setCoverImage('');
@@ -154,7 +169,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
 
         if (!response.ok) {
           const data = await response.json();
-          throw new Error(data.error || 'Failed to fetch Spotify data');
+          throw new Error(data.error || 'Failed to fetch playlist data');
         }
 
         const data = await response.json();
@@ -162,6 +177,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
         setCoverImage(data.images?.[0]?.url || '');
         setTrackCount(data.trackCount || 0);
         setContentType(data.type);
+        setResolvedUrl(data.url || '');
         setMetadataLoaded(true);
       } catch (err) {
         // A newer keystroke aborted this request — ignore it so the stale
@@ -260,7 +276,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
     e.preventDefault();
 
     if (!metadataLoaded) {
-      setError('Please enter a valid Spotify URL');
+      setError(INVALID_URL_MESSAGE);
       inputRef.current?.focus();
       return;
     }
@@ -271,7 +287,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
       return;
     }
 
-    onCreate(trimmedName, spotifyUrl, coverImage);
+    onCreate(trimmedName, resolvedUrl || spotifyUrl, coverImage);
     handleClose();
   };
 
@@ -422,7 +438,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
                 pointerEvents: 'none'
               }}
             >
-              <SpotifyIcon size={16} />
+              {isYouTubeUrl(spotifyUrl) ? <MusicNote size={16} /> : <SpotifyIcon size={16} />}
             </div>
             <input
               ref={inputRef}
@@ -432,7 +448,7 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
                 setSpotifyUrl(e.target.value);
                 if (error) setError('');
               }}
-              placeholder="Spotify playlist or album URL"
+              placeholder="Spotify playlist/album or YouTube playlist URL"
               style={inputWithIconStyle}
               onFocus={(e) => (e.target.style.borderColor = 'rgba(232,200,122,0.35)')}
               onBlur={(e) =>
@@ -543,7 +559,11 @@ export function AddAlbumModal({ isOpen, onClose, onCreate }) {
                   }}
                 >
                   {trackCount} {trackCount === 1 ? 'track' : 'tracks'} &bull;{' '}
-                  {contentType === 'album' ? 'Album' : 'Playlist'}
+                  {contentType === 'album'
+                    ? 'Album'
+                    : contentType === 'youtube'
+                      ? 'YouTube playlist'
+                      : 'Playlist'}
                 </p>
               </div>
             </div>

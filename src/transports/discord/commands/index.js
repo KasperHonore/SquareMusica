@@ -9,7 +9,7 @@ import {
   handleShuffle,
   handleClear
 } from './queue.js';
-import { handleLoop } from './settings.js';
+import { handleLoop, handleVolume, handleSeek } from './settings.js';
 import { handleWebUI } from './utility.js';
 
 export function registerAllCommands() {
@@ -33,6 +33,8 @@ export function registerAllCommands() {
 
   // Settings
   registerCommand('loop', handleLoop);
+  registerCommand('volume', handleVolume);
+  registerCommand('seek', handleSeek);
 
   // Utility
   registerCommand('webui', handleWebUI);

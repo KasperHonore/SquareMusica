@@ -20,6 +20,8 @@ import {
   createStatsEvent,
   captureTrack
 } from '../../shared/statsEvents.js';
+import { parseVolume } from '../../shared/volume.js';
+import { parseTime } from '../../shared/parseTime.js';
 import { logger } from '../../utils/logger.js';
 
 // Minimum interval (ms) between accepted events of a given type. Lightweight
@@ -258,6 +260,20 @@ export function handlePlayerControl(socket) {
             musicManager.setLoop(value);
           }
           break;
+        case 'volume':
+          if (parseVolume(value) === null) {
+            socket.emit('error', { message: 'Invalid volume' });
+            break;
+          }
+          musicManager.setVolume(value);
+          break;
+        case 'seek': {
+          const seconds = parseTime(value);
+          if (seconds === null || !(await musicManager.seek(seconds))) {
+            socket.emit('error', { message: 'Cannot seek to that position.' });
+          }
+          break;
+        }
         case 'shuffle':
           musicManager.shuffleQueue();
           // Acts on the queue as a whole, so no track is recorded.

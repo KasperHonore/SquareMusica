@@ -15,6 +15,13 @@ vi.mock('@spotify/web-api-ts-sdk', () => ({
   }
 }));
 
+// These tests cover the Web API path, which is only used when the public embed
+// page is unavailable. Fail every embed fetch so the API path is exercised.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(() => Promise.reject(new Error('offline')))
+);
+
 // Credentials must be present before the module is imported so getClient()
 // constructs the (mocked) client instead of returning null.
 process.env.SPOTIFY_CLIENT_ID = 'test-id';

@@ -3,6 +3,7 @@ import { promisify } from 'util';
 import { PassThrough } from 'stream';
 import { existsSync } from 'fs';
 import { StreamType } from '@discordjs/voice';
+import ffmpegStatic from 'ffmpeg-static';
 import { logger } from '../utils/logger.js';
 
 const execFileAsync = promisify(execFile);
@@ -72,6 +73,12 @@ const MAX_METADATA_WAITERS = (() => {
   return Number.isNaN(n) || n < 1 ? 50 : n;
 })();
 
+// Max videos imported from one YouTube playlist.
+const PLAYLIST_LIMIT = (() => {
+  const n = parseInt(process.env.YOUTUBE_PLAYLIST_LIMIT, 10);
+  return Number.isNaN(n) || n < 1 ? 50 : n;
+})();
+
 let activeMetadata = 0;
 const metadataWaiters = [];
 
@@ -129,6 +136,23 @@ function getYtDlpPath() {
 }
 
 const YT_DLP_PATH = getYtDlpPath();
+
+/**
+ * Update the yt-dlp binary in place (`yt-dlp -U`). YouTube changes often and a
+ * stale yt-dlp is the most common reason playback breaks, so this runs at startup
+ * and daily. Set YT_DLP_AUTO_UPDATE=false to turn it off. Never throws: a failed
+ * update just keeps the current binary.
+ */
+export async function updateYtDlp() {
+  if (process.env.YT_DLP_AUTO_UPDATE === 'false') return;
+  try {
+    const { stdout } = await execFileAsync(YT_DLP_PATH, ['-U'], { timeout: 120_000 });
+    const lastLine = stdout.trim().split('\n').pop();
+    logger.info(`[yt-dlp] ${lastLine}`);
+  } catch (error) {
+    logger.warn('[yt-dlp] Update failed, keeping current version:', error.message);
+  }
+}
 
 /**
  * Check if URL is a valid YouTube link
@@ -410,6 +434,67 @@ export async function getStream(url) {
   };
 }
 
+// Same ffmpeg @discordjs/voice uses: the bundled binary if present, else PATH.
+const FFMPEG_PATH = ffmpegStatic && existsSync(ffmpegStatic) ? ffmpegStatic : 'ffmpeg';
+
+/**
+ * Start a getStream() result at a later position. The audio is decoded by our
+ * own ffmpeg, which drops everything before `seconds` and emits raw PCM, so the
+ * player can still apply volume. yt-dlp streams from the start, so a far seek
+ * takes a moment while the skipped part is downloaded and discarded.
+ *
+ * @param {{ stream: import('stream').Readable, cleanup?: Function }} source
+ * @param {number} seconds - Start position
+ * @returns {{ stream: PassThrough, type: string, cleanup: Function }}
+ */
+export function seekStream(source, seconds) {
+  const ffmpeg = spawn(FFMPEG_PATH, [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    'pipe:0',
+    '-ss',
+    String(seconds),
+    '-f',
+    's16le',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    'pipe:1'
+  ]);
+  const stream = new PassThrough();
+  let cleanedUp = false;
+
+  const cleanup = (err) => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    try {
+      ffmpeg.kill('SIGKILL');
+    } catch {
+      // already exited
+    }
+    source.cleanup?.(err);
+    if (!stream.destroyed) stream.destroy(err || undefined);
+  };
+
+  // EPIPE once ffmpeg exits is expected; the source is torn down by cleanup.
+  ffmpeg.stdin.on('error', () => {});
+  source.stream.on('error', () => {});
+  source.stream.pipe(ffmpeg.stdin);
+  ffmpeg.stdout.pipe(stream);
+
+  ffmpeg.stderr.on('data', (data) => logger.error('[Seek] ffmpeg:', data.toString()));
+  ffmpeg.on('error', (error) => {
+    logger.error('[Seek] ffmpeg process error:', error);
+    cleanup(error);
+  });
+  stream.on('close', () => cleanup());
+
+  return { stream, type: StreamType.Raw, cleanup };
+}
+
 /**
  * Check if URL is a YouTube playlist
  * @param {string} url - URL to check
@@ -425,12 +510,53 @@ export function isPlaylist(url) {
 }
 
 /**
+ * Canonical playlist URL for any YouTube link that carries a playlist id,
+ * including watch?v=...&list=... links.
+ * @param {string} url
+ * @returns {string|null} https://www.youtube.com/playlist?list=<id>, or null
+ */
+export function normalizePlaylistUrl(url) {
+  if (!isValidUrl(url)) return null;
+  const list = new URL(url).searchParams.get('list');
+  return list && /^[\w-]+$/.test(list) ? `https://www.youtube.com/playlist?list=${list}` : null;
+}
+
+/**
+ * Name, thumbnail and video count of a playlist, without listing every video.
+ * @param {string} url - Playlist URL
+ * @returns {Promise<{ name: string, thumbnail: string|null, trackCount: number }|null>}
+ */
+export async function getPlaylistInfo(url) {
+  try {
+    const args = ['-J', '--flat-playlist', '--no-warnings', '--playlist-end', '1'];
+    if (process.env.YT_DLP_COOKIES) {
+      args.push('--cookies', process.env.YT_DLP_COOKIES);
+    }
+    args.push('--', url);
+
+    const { stdout } = await withMetadataSlot(() =>
+      execFileAsync(YT_DLP_PATH, args, { maxBuffer: 10 * 1024 * 1024 })
+    );
+    const data = JSON.parse(stdout);
+    const thumbnails = data.thumbnails?.length ? data.thumbnails : data.entries?.[0]?.thumbnails;
+    return {
+      name: data.title || 'YouTube playlist',
+      thumbnail: thumbnails?.at(-1)?.url || null,
+      trackCount: data.playlist_count || 0
+    };
+  } catch (error) {
+    logger.error('YouTube playlist info error:', error.message);
+    return null;
+  }
+}
+
+/**
  * Get all videos from a playlist
  * @param {string} url - Playlist URL
- * @param {number} limit - Max videos (default 50)
+ * @param {number} limit - Max videos (default YOUTUBE_PLAYLIST_LIMIT, else 50)
  * @returns {Promise<Array>} Array of track objects
  */
-export async function getPlaylist(url, limit = 50) {
+export async function getPlaylist(url, limit = PLAYLIST_LIMIT) {
   try {
     const args = [
       '--dump-json',
@@ -450,7 +576,9 @@ export async function getPlaylist(url, limit = 50) {
     args.push('--', url);
 
     const { stdout } = await withMetadataSlot(() =>
-      execFileAsync(YT_DLP_PATH, args, { maxBuffer: 10 * 1024 * 1024 })
+      execFileAsync(YT_DLP_PATH, args, {
+        maxBuffer: Math.max(10, Math.ceil(limit / 50)) * 1024 * 1024
+      })
     );
 
     const results = stdout

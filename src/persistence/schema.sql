@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS playlists (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Small key/value store for bot settings that must survive restarts (volume).
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_history_played_at ON history(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_history_guild_id ON history(guild_id);

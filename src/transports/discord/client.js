@@ -24,7 +24,7 @@ const client = new Client({
   ]
 });
 
-client.once('ready', () => {
+client.once(Events.ClientReady, () => {
   logger.info(`Ready! Logged in as ${client.user.tag}`);
   logger.info(`Bot is in ${client.guilds.cache.size} guilds:`);
   client.guilds.cache.forEach((g) => logger.info(`  - ${g.name} (${g.id})`));

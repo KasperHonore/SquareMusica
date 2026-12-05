@@ -68,6 +68,24 @@ const commands = [
         )
     ),
 
+  new SlashCommandBuilder()
+    .setName('volume')
+    .setDescription('Show or set the playback volume')
+    .addIntegerOption((option) =>
+      option
+        .setName('level')
+        .setDescription('Volume in percent (0-100). Leave empty to show the current volume')
+        .setMinValue(0)
+        .setMaxValue(100)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('seek')
+    .setDescription('Jump to a position in the current track')
+    .addStringOption((option) =>
+      option.setName('position').setDescription('Position, e.g. 1:30 or 90').setRequired(true)
+    ),
+
   // Utility commands
   new SlashCommandBuilder().setName('webui').setDescription('Get the link to the web control panel')
 ];

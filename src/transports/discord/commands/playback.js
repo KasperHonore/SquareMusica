@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { getConnection, setChannelCache } from '../voiceManager.js';
 import { requireVoiceConnection } from './utils/checks.js';
 import { musicManager } from '../../../core/musicManager.js';
@@ -44,7 +45,7 @@ export async function handlePlay(interaction) {
   if (!voiceChannel) {
     return interaction.reply({
       content: 'You need to be in a voice channel!',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -125,7 +126,7 @@ export async function handlePause(interaction) {
   if (!p.isPlaying()) {
     return interaction.reply({
       content: 'Nothing is playing!',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -148,7 +149,7 @@ export async function handleResume(interaction) {
   if (!p.isPaused()) {
     return interaction.reply({
       content: 'Playback is not paused!',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -171,7 +172,7 @@ export async function handleSkip(interaction) {
   if (!p.currentTrack) {
     return interaction.reply({
       content: 'Nothing is playing!',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 

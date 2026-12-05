@@ -30,6 +30,7 @@ const { db } = await import('./persistence/db.js');
 const { getPlayer, getQueue } = await import('./services/playback.js');
 const { registerStatsRecorder } = await import('./services/statsRecorder.js');
 const { logger } = await import('./utils/logger.js');
+const { updateYtDlp } = await import('./integrations/youtube.js');
 
 const PORT = process.env.PORT || 3000;
 
@@ -54,6 +55,11 @@ getQueue();
 // Start servers
 async function start() {
   try {
+    // Keep yt-dlp current: now, then daily. Runs in the background so a slow
+    // download never delays startup.
+    void updateYtDlp();
+    setInterval(() => void updateYtDlp(), 24 * 60 * 60 * 1000).unref();
+
     // Login to Discord
     await client.login(process.env.DISCORD_TOKEN);
 

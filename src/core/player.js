@@ -5,8 +5,9 @@ import {
   NoSubscriberBehavior
 } from '@discordjs/voice';
 import { EventEmitter } from 'events';
-import { getStream } from '../integrations/youtube.js';
+import { getStream, seekStream } from '../integrations/youtube.js';
 import { resolutionManager, ResolutionManager } from '../services/resolutionManager.js';
+import { parseVolume, getDefaultVolume, MAX_VOLUME } from '../shared/volume.js';
 import { logger } from '../utils/logger.js';
 
 class MusicPlayer extends EventEmitter {
@@ -22,6 +23,11 @@ class MusicPlayer extends EventEmitter {
     this.pausedAt = null;
     this._currentCleanup = null;
     this._switching = false;
+    this._resource = null;
+    // Resources ended on purpose (skip/stop/track switch). Their stream errors
+    // are expected and must not be reported as failures.
+    this._abandonedResources = new WeakSet();
+    this.volume = getDefaultVolume();
 
     this._setupListeners();
   }
@@ -55,6 +61,10 @@ class MusicPlayer extends EventEmitter {
     });
 
     this.audioPlayer.on('error', (error) => {
+      if (error.resource && this._abandonedResources.has(error.resource)) {
+        logger.debug('[Player] Stream of a stopped track closed:', error.message);
+        return;
+      }
       logger.error('Audio player error:', error);
       this._cleanupCurrentStream();
       if (this._switching) return;
@@ -63,6 +73,7 @@ class MusicPlayer extends EventEmitter {
   }
 
   _cleanupCurrentStream() {
+    this._resource = null;
     if (this._currentCleanup) {
       try {
         this._currentCleanup();
@@ -85,6 +96,7 @@ class MusicPlayer extends EventEmitter {
 
       // Stop player and clean up previous stream before switching tracks
       this._switching = true;
+      this._abandonCurrentResource();
       this.audioPlayer.stop();
       this._cleanupCurrentStream();
 
@@ -108,8 +120,11 @@ class MusicPlayer extends EventEmitter {
       this._currentCleanup = streamResult.cleanup || null;
 
       const resource = createAudioResource(streamResult.stream, {
-        inputType: streamResult.type
+        inputType: streamResult.type,
+        inlineVolume: true
       });
+      this._resource = resource;
+      this._applyVolume();
 
       this.currentTrack = track;
       this.startTime = Date.now();
@@ -128,6 +143,87 @@ class MusicPlayer extends EventEmitter {
       this.emit('error', error);
       throw error;
     }
+  }
+
+  /**
+   * Jump to a position in the current track by restarting its stream there.
+   * Playback continues (a paused track resumes) from the new position.
+   * @param {number} seconds - Target position in seconds
+   * @param {Object} connection - Voice connection
+   * @returns {Promise<boolean>} False if there is nothing seekable to seek in
+   */
+  async seek(seconds, connection) {
+    const track = this.currentTrack;
+    const target = Math.floor(Number(seconds));
+    // Live streams (duration 0) cannot be skipped into.
+    if (!track?.url || !connection || !track.duration) return false;
+    if (!Number.isFinite(target) || target < 0 || target >= track.duration) return false;
+
+    this._switching = true;
+    this._abandonCurrentResource();
+    this.audioPlayer.stop();
+    this._cleanupCurrentStream();
+
+    try {
+      const streamResult =
+        target > 0 ? seekStream(await getStream(track.url), target) : await getStream(track.url);
+      this._currentCleanup = streamResult.cleanup || null;
+
+      const resource = createAudioResource(streamResult.stream, {
+        inputType: streamResult.type,
+        inlineVolume: true
+      });
+      this._resource = resource;
+      this._applyVolume();
+
+      this.startTime = Date.now() - target * 1000;
+      this.pausedAt = null;
+
+      connection.subscribe(this.audioPlayer);
+      this.audioPlayer.play(resource);
+      this._switching = false;
+      return true;
+    } catch (error) {
+      logger.error('Seek error:', error);
+      this._switching = false;
+      this._cleanupCurrentStream();
+      // The old stream is gone; treat it like a finished track so the queue moves on.
+      if (this.currentTrack) {
+        this.emit('trackEnd', this.currentTrack);
+        this.currentTrack = null;
+        this.startTime = null;
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Mark the active resource as deliberately ended.
+   */
+  _abandonCurrentResource() {
+    const resource = this.audioPlayer.state.resource;
+    if (resource) this._abandonedResources.add(resource);
+  }
+
+  /**
+   * Apply the current volume to the playing resource, if any.
+   */
+  _applyVolume() {
+    // Logarithmic so equal slider steps sound like equal loudness steps.
+    this._resource?.volume?.setVolumeLogarithmic(this.volume / MAX_VOLUME);
+  }
+
+  /**
+   * Set playback volume. Applies immediately and to every later track.
+   * @param {number|string} value - Volume in percent (0-100)
+   * @returns {boolean} False if the value is not numeric
+   */
+  setVolume(value) {
+    const volume = parseVolume(value);
+    if (volume === null) return false;
+    this.volume = volume;
+    this._applyVolume();
+    return true;
   }
 
   /**
@@ -163,6 +259,7 @@ class MusicPlayer extends EventEmitter {
    */
   stop() {
     this._switching = true;
+    this._abandonCurrentResource();
     this.audioPlayer.stop();
     this._cleanupCurrentStream();
     this._switching = false;

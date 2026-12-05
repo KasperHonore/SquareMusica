@@ -1,5 +1,22 @@
 import { SpotifyApi } from '@spotify/web-api-ts-sdk';
 import { logger } from '../utils/logger.js';
+import { getEmbedTracks, getEmbedTrack, getEmbedInfo } from './spotifyEmbed.js';
+
+/**
+ * Cap an embed track list the same way the Web API paths are capped.
+ * @param {Object[]} tracks
+ * @param {number} cap
+ * @param {string} label - 'playlist' or 'album', for the log line
+ * @returns {{ tracks: Object[], total: number, truncated: boolean }}
+ */
+function capEmbedTracks(tracks, cap, label) {
+  const total = tracks.length;
+  const truncated = total > cap;
+  if (truncated) {
+    logger.warn(`Spotify ${label} has ${total} tracks; importing only the first ${cap}.`);
+  }
+  return { tracks: tracks.slice(0, cap), total, truncated };
+}
 
 // Spotify API client (initialized lazily)
 let spotifyClient = null;
@@ -135,6 +152,16 @@ function normalizeTrack(track) {
  * @returns {Promise<{ name: string, images: Array, artists: string[], totalTracks: number }|null>}
  */
 export async function getPublicAlbum(albumId) {
+  const embed = await getEmbedInfo('album', albumId);
+  if (embed) {
+    return {
+      name: embed.name,
+      images: embed.images,
+      artists: embed.artists,
+      totalTracks: embed.totalTracks
+    };
+  }
+
   const client = getClient();
   if (!client) {
     return null;
@@ -160,6 +187,16 @@ export async function getPublicAlbum(albumId) {
  * @returns {Promise<{ name: string, owner: string, images: Array, totalTracks: number }|null>}
  */
 export async function getPublicPlaylist(playlistId) {
+  const embed = await getEmbedInfo('playlist', playlistId);
+  if (embed) {
+    return {
+      name: embed.name,
+      owner: embed.owner,
+      images: embed.images,
+      totalTracks: embed.totalTracks
+    };
+  }
+
   const client = getClient();
   if (!client) {
     return null;
@@ -208,6 +245,11 @@ export const MAX_ALBUM_TRACKS = 50;
  * @returns {Promise<SpotifyTrackResult>}
  */
 export async function getPublicPlaylistTracks(playlistId) {
+  const embedTracks = await getEmbedTracks('playlist', playlistId);
+  if (embedTracks?.length) {
+    return capEmbedTracks(embedTracks, MAX_PLAYLIST_TRACKS, 'playlist');
+  }
+
   const client = getClient();
   if (!client) {
     return { tracks: [], total: 0, truncated: false };
@@ -285,6 +327,11 @@ export async function getPublicPlaylistTracks(playlistId) {
  * @returns {Promise<SpotifyTrackResult>}
  */
 export async function getPublicAlbumTracks(albumId) {
+  const embedTracks = await getEmbedTracks('album', albumId);
+  if (embedTracks?.length) {
+    return capEmbedTracks(embedTracks, MAX_ALBUM_TRACKS, 'album');
+  }
+
   const client = getClient();
   if (!client) {
     return { tracks: [], total: 0, truncated: false };
@@ -324,6 +371,9 @@ export async function getPublicAlbumTracks(albumId) {
  * @returns {Promise<Object|null>} Normalized track or null
  */
 export async function getPublicTrack(trackId) {
+  const embedTrack = await getEmbedTrack(trackId);
+  if (embedTrack) return embedTrack;
+
   const client = getClient();
   if (!client) {
     return null;
@@ -339,7 +389,8 @@ export async function getPublicTrack(trackId) {
 }
 
 /**
- * Check if Spotify integration is available
+ * Check if Spotify Web API credentials are set. Not required for Spotify links:
+ * the public embed pages are read without them.
  * @returns {boolean}
  */
 export function isSpotifyConfigured() {

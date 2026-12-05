@@ -7,6 +7,7 @@ import {
   getPublicPlaylistTracks,
   getPublicAlbumTracks
 } from '../../../integrations/spotify.js';
+import { normalizePlaylistUrl, getPlaylist } from '../../../integrations/youtube.js';
 import { logger } from '../../../utils/logger.js';
 
 const router = Router();
@@ -57,6 +58,28 @@ router.get('/:id/tracks', async (req, res) => {
 
     if (!playlist) {
       return res.status(404).json({ error: 'Playlist not found' });
+    }
+
+    // Saved YouTube playlists live in the same column as Spotify ones. Their
+    // videos are mapped onto the track shape the web UI renders.
+    const youtubeUrl = normalizePlaylistUrl(playlist.spotify_url);
+    if (youtubeUrl) {
+      const tracks = (await getPlaylist(youtubeUrl)).map((t) => ({
+        spotifyId: t.url,
+        title: t.title,
+        artists: [t.channel],
+        durationMs: (t.duration || 0) * 1000,
+        albumArt: t.thumbnail,
+        spotifyUrl: t.url
+      }));
+      return res.json({
+        playlistId: id,
+        name: playlist.name,
+        coverImage: playlist.cover_image,
+        tracks,
+        total: tracks.length,
+        truncated: false
+      });
     }
 
     const { type, id: spotifyId } = parseSpotifyUrl(playlist.spotify_url);

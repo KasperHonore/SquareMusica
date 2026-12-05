@@ -9,12 +9,14 @@ import {
   createStatsEvent,
   captureTrack
 } from '../../../shared/statsEvents.js';
+import { parseVolume } from '../../../shared/volume.js';
+import { parseTime } from '../../../shared/parseTime.js';
 
 const router = Router();
 
 // Known playback actions the controller can dispatch. Anything outside this set
 // is rejected with a 400 before we touch the music manager.
-const ALLOWED_ACTIONS = ['play', 'pause', 'skip', 'stop', 'loop'];
+const ALLOWED_ACTIONS = ['play', 'pause', 'skip', 'stop', 'loop', 'volume', 'seek'];
 
 /**
  * Emit one recorded action on the shared bus.
@@ -42,7 +44,7 @@ router.get('/', optionalAuth, (req, res) => {
 /**
  * POST /api/player/:action - Control playback
  */
-router.post('/:action', authMiddleware, (req, res) => {
+router.post('/:action', authMiddleware, async (req, res) => {
   const guildId = musicManager.guildId || process.env.GUILD_ID;
   if (!isConnected(guildId)) {
     return res
@@ -92,6 +94,20 @@ router.post('/:action', authMiddleware, (req, res) => {
         return res.status(400).json({ error: 'Invalid loop mode' });
       }
       success = musicManager.setLoop(value);
+      break;
+
+    case 'volume':
+      if (parseVolume(value) === null) {
+        return res.status(400).json({ error: 'Invalid volume' });
+      }
+      success = musicManager.setVolume(value);
+      break;
+
+    case 'seek':
+      if (parseTime(value) === null) {
+        return res.status(400).json({ error: 'Invalid position' });
+      }
+      success = await musicManager.seek(parseTime(value));
       break;
 
     default:

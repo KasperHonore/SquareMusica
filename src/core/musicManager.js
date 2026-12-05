@@ -4,6 +4,7 @@ import { resolutionManager } from '../services/resolutionManager.js';
 import { tryPlayWithFallback } from '../services/trackResolver.js';
 import { advanceAndPlay } from '../services/playback.js';
 import { addTracksToQueue } from '../shared/queueHelpers.js';
+import { getDefaultVolume } from '../shared/volume.js';
 import { logger } from '../utils/logger.js';
 
 class MusicManager extends EventEmitter {
@@ -25,6 +26,12 @@ class MusicManager extends EventEmitter {
   // Inject dependencies from bot
   setPlayer(player) {
     this.player = player;
+
+    // Restore the volume saved before the last restart, if any.
+    const savedVolume = db.getSetting('volume');
+    if (player && savedVolume !== null) {
+      player.setVolume(savedVolume);
+    }
 
     // Forward player events
     if (player) {
@@ -212,6 +219,24 @@ class MusicManager extends EventEmitter {
     return true;
   }
 
+  async seek(seconds) {
+    if (!this.player) return false;
+    const connection = this.getConnection?.(this.guildId);
+    const success = await this.player.seek(seconds, connection);
+    this.emitState();
+    return success;
+  }
+
+  setVolume(value) {
+    if (!this.player) return false;
+    const success = this.player.setVolume(value);
+    if (success) {
+      db.setSetting('volume', this.player.volume);
+      this.emitState();
+    }
+    return success;
+  }
+
   setLoop(mode) {
     if (!this.queue) return false;
     this.queue.loopMode = mode;
@@ -240,6 +265,7 @@ class MusicManager extends EventEmitter {
       playing: this.player?.isPlaying() || false,
       paused: this.player?.isPaused() || false,
       loop: this.queue?.loopMode || 'off',
+      volume: this.player?.volume ?? getDefaultVolume(),
       position: this.player?.getPosition() || 0,
       connected
     };

@@ -6,6 +6,12 @@ on:
     branches:
       - main
 
+# @discordjs/opus has no prebuilt binary for the Ubuntu 26.04 runners, so it is
+# compiled from source. Newer GCC treats a pointer-type mismatch in libopus as an
+# error; keep it a warning so `npm ci` succeeds.
+env:
+  CFLAGS: -Wno-error=incompatible-pointer-types
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -104,4 +110,3 @@ jobs:
           fi
 
           docker rm -f smoke || true
-

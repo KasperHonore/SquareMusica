@@ -14,6 +14,7 @@ export function SocketProvider({ children }) {
   const socket = useSocket();
   const {
     playlists,
+    playerState,
     queue,
     currentIndex,
     currentTrack,
@@ -75,11 +76,14 @@ export function SocketProvider({ children }) {
         return;
       }
 
-      playerControl('stop');
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Not in voice yet: nothing to stop, and the add below joins a channel.
+      if (playerState?.connected) {
+        playerControl('stop');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
       addToQueue(album.spotifyUrl);
     },
-    [addToQueue, playerControl]
+    [addToQueue, playerControl, playerState?.connected]
   );
 
   const value = {

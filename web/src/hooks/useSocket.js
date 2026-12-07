@@ -26,6 +26,8 @@ export function useSocket() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [botInfo, setBotInfo] = useState(null);
   const [playlists, setPlaylists] = useState([]);
+  // { query, channels } when the server asks which voice channel to join.
+  const [voiceChoice, setVoiceChoice] = useState(null);
 
   useEffect(() => {
     if (!user) return;
@@ -121,6 +123,10 @@ export function useSocket() {
       setError(err.message || 'An error occurred');
     });
 
+    newSocket.on('voice:choose', (choice) => {
+      setVoiceChoice(choice?.channels?.length ? choice : null);
+    });
+
     newSocket.on('notice', (n) => {
       setNotice(n?.message || null);
     });
@@ -138,6 +144,18 @@ export function useSocket() {
     },
     [socket]
   );
+
+  const chooseVoiceChannel = useCallback(
+    (channelId) => {
+      if (voiceChoice) {
+        socket?.emit('queue:add', { query: voiceChoice.query, channelId });
+      }
+      setVoiceChoice(null);
+    },
+    [socket, voiceChoice]
+  );
+
+  const cancelVoiceChoice = useCallback(() => setVoiceChoice(null), []);
 
   const removeFromQueue = useCallback(
     (position) => {
@@ -202,9 +220,12 @@ export function useSocket() {
     historyVersion,
     botInfo,
     playlists,
+    voiceChoice,
     error,
     notice,
     addToQueue,
+    chooseVoiceChannel,
+    cancelVoiceChoice,
     removeFromQueue,
     reorderQueue,
     playerControl,

@@ -34,6 +34,9 @@ vi.mock('../../../src/integrations/youtube.js', () => ({ search: vi.fn() }));
 vi.mock('../../../src/transports/discord/voiceManager.js', () => ({
   isConnected: vi.fn(() => true)
 }));
+vi.mock('../../../src/transports/discord/autoJoin.js', () => ({
+  ensureVoiceForPlayback: vi.fn(async () => ({ ok: true }))
+}));
 vi.mock('../../../src/services/trackResolver.js', () => ({ resolveQuery: vi.fn() }));
 vi.mock('../../../src/persistence/db.js', () => ({ db: { getHistory: vi.fn(() => []) } }));
 vi.mock('../../../src/utils/logger.js', () => ({
@@ -42,6 +45,7 @@ vi.mock('../../../src/utils/logger.js', () => ({
 
 import queueRouter from '../../../src/transports/http/routes/queue.js';
 import { musicManager } from '../../../src/core/musicManager.js';
+import { ensureVoiceForPlayback } from '../../../src/transports/discord/autoJoin.js';
 
 let server;
 let baseUrl;
@@ -52,6 +56,7 @@ beforeEach(async () => {
   musicManager.guildId = 'g1';
   musicManager.removeFromQueue.mockReturnValue(true);
   musicManager.reorderQueue.mockReturnValue(true);
+  ensureVoiceForPlayback.mockResolvedValue({ ok: true });
 
   const app = express();
   app.use(express.json());
@@ -167,5 +172,38 @@ describe('PATCH /api/queue/reorder validation', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
     expect(musicManager.reorderQueue).toHaveBeenCalledWith(0, 2);
+  });
+});
+
+describe('POST /api/queue voice auto-join', () => {
+  const post = (body) =>
+    fetch(`${baseUrl}/api/queue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+  it('returns the channels to choose from with 409', async () => {
+    const channels = [
+      { id: 'c1', name: 'One', members: 1 },
+      { id: 'c2', name: 'Two', members: 2 }
+    ];
+    ensureVoiceForPlayback.mockResolvedValue({ choose: channels });
+
+    const res = await post({ query: 'song' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Choose a voice channel', channels });
+    expect(musicManager.addTracks).not.toHaveBeenCalled();
+  });
+
+  it('passes the chosen channel on and reports join errors with 400', async () => {
+    ensureVoiceForPlayback.mockResolvedValue({ error: 'nope' });
+
+    const res = await post({ query: 'song', channelId: 'c2' });
+
+    expect(ensureVoiceForPlayback).toHaveBeenCalledWith({ discordId: 'd1', channelId: 'c2' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'nope' });
   });
 });

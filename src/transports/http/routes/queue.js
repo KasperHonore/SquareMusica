@@ -4,6 +4,7 @@ import { musicManager } from '../../../core/musicManager.js';
 import { authMiddleware, optionalAuth } from '../middleware/auth.js';
 import { search } from '../../../integrations/youtube.js';
 import { isConnected } from '../../discord/voiceManager.js';
+import { ensureVoiceForPlayback } from '../../discord/autoJoin.js';
 import { resolveQuery } from '../../../services/trackResolver.js';
 import { db } from '../../../persistence/db.js';
 import { botEvents } from '../../../events/bus.js';
@@ -75,8 +76,8 @@ router.get('/', optionalAuth, (req, res) => {
 /**
  * POST /api/queue - Add track to queue
  */
-router.post('/', authMiddleware, requireVoiceConnection, async (req, res) => {
-  const { query } = req.body;
+router.post('/', authMiddleware, async (req, res) => {
+  const { query, channelId } = req.body;
 
   if (!query) {
     return res.status(400).json({ error: 'Query is required' });
@@ -86,6 +87,16 @@ router.post('/', authMiddleware, requireVoiceConnection, async (req, res) => {
     return res
       .status(400)
       .json({ error: `Query must be a string of at most ${MAX_QUERY_LENGTH} characters` });
+  }
+
+  // Join a voice channel on the first play. With several occupied channels the
+  // caller gets them back and re-sends the request with channelId.
+  const voice = await ensureVoiceForPlayback({ discordId: req.user.discord_id, channelId });
+  if (voice.choose) {
+    return res.status(409).json({ error: 'Choose a voice channel', channels: voice.choose });
+  }
+  if (voice.error) {
+    return res.status(400).json({ error: voice.error });
   }
 
   try {

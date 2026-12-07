@@ -7,6 +7,7 @@ import {
 } from '../discord/voiceManager.js';
 import { resolveQuery } from '../../services/trackResolver.js';
 import { client } from '../discord/client.js';
+import { ensureVoiceForPlayback } from '../discord/autoJoin.js';
 import {
   ensureVoiceConnected,
   resolveQueryErrorToMessage,
@@ -92,6 +93,11 @@ function isThrottled(socket, key) {
   return false;
 }
 
+function forgetThrottle(socket, key) {
+  const userId = socket.user?.discord_id || socket.user?.id || 'anonymous';
+  lastEventAt.delete(`${userId}:${key}`);
+}
+
 /**
  * Check if bot is connected to voice channel
  * @param {Socket} socket - Socket.io socket instance
@@ -129,12 +135,11 @@ function emitAction(type, user, track, metadata = null) {
  * @returns {Function} Event handler
  */
 export function handleQueueAdd(socket) {
-  return async ({ query }) => {
+  return async ({ query, channelId } = {}) => {
     if (isThrottled(socket, 'queue:add')) {
       socket.emit('error', { message: 'You are adding tracks too quickly. Please slow down.' });
       return;
     }
-    if (!checkVoiceConnection(socket)) return;
 
     if (typeof query !== 'string' || query.length === 0) {
       socket.emit('error', { message: 'A search query is required.' });
@@ -142,6 +147,23 @@ export function handleQueueAdd(socket) {
     }
     if (query.length > MAX_QUERY_LENGTH) {
       socket.emit('error', { message: `Query must be at most ${MAX_QUERY_LENGTH} characters.` });
+      return;
+    }
+
+    // Join a voice channel on the first web play. With several occupied
+    // channels the client picks one and re-sends the query with channelId.
+    const voice = await ensureVoiceForPlayback({
+      discordId: socket.user?.discord_id,
+      channelId
+    });
+    if (voice.choose) {
+      // Picking a channel is not a new add; don't let it hit the throttle.
+      forgetThrottle(socket, 'queue:add');
+      socket.emit('voice:choose', { query, channels: voice.choose });
+      return;
+    }
+    if (voice.error) {
+      socket.emit('error', { message: voice.error });
       return;
     }
 

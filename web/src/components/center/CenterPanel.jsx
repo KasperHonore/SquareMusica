@@ -143,18 +143,7 @@ export function CenterPanel({
             flexShrink: 0
           }}
         >
-          Bot is not connected to a voice channel. Use{' '}
-          <code
-            style={{
-              background: 'rgba(0,0,0,0.2)',
-              padding: '1px 5px',
-              borderRadius: '4px',
-              fontSize: '12px'
-            }}
-          >
-            /join
-          </code>{' '}
-          in Discord.
+          Bot is not in a voice channel yet. It joins when you play something.
         </div>
       )}
 

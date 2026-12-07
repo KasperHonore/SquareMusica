@@ -1,7 +1,38 @@
 import { useState } from 'react';
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { Plus } from '../icons';
 import { AlbumItem } from './AlbumItem';
 import { AddAlbumModal } from './AddAlbumModal';
+
+// Drag wrapper for admins. A 5px move starts a drag, so clicks still work.
+function SortableAlbum({ id, children }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.6 : 1,
+        position: 'relative',
+        zIndex: isDragging ? 1 : 'auto'
+      }}
+      {...attributes}
+      {...listeners}
+    >
+      {children}
+    </div>
+  );
+}
 
 /**
  * AlbumSection — Wave sidebar "My Playlists" compact list
@@ -16,9 +47,28 @@ export function AlbumSection({
   onDeleteAlbum,
   onCreateAlbum,
   onSelectPlaylist,
+  onReorderAlbums,
+  onRenameAlbum,
   currentUser
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // Order shown right after a drag, until the server sends the new list.
+  const [dragOrder, setDragOrder] = useState(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const canReorder = Boolean(currentUser?.isAdmin && onReorderAlbums);
+
+  const shownAlbums =
+    dragOrder && dragOrder.source === albums
+      ? dragOrder.ids.map((id) => albums.find((a) => a.id === id)).filter(Boolean)
+      : albums;
+
+  const handleDragEnd = ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    const ids = shownAlbums.map((a) => a.id);
+    const next = arrayMove(ids, ids.indexOf(active.id), ids.indexOf(over.id));
+    setDragOrder({ ids: next, source: albums });
+    onReorderAlbums(next);
+  };
   const [loadingAlbumId, setLoadingAlbumId] = useState(null);
 
   const handleLoadAlbum = async (album) => {
@@ -48,6 +98,19 @@ export function AlbumSection({
   const handleInspect = (album) => {
     onSelectPlaylist?.(album);
   };
+
+  const renderAlbum = (album, index) => (
+    <AlbumItem
+      key={album.id}
+      album={album}
+      index={index}
+      isLoading={loadingAlbumId === album.id}
+      onPlay={handleLoadAlbum}
+      onDelete={canDelete(album) ? handleDeleteAlbum : undefined}
+      onRename={currentUser?.isAdmin && onRenameAlbum ? onRenameAlbum : undefined}
+      onInspect={handleInspect}
+    />
+  );
 
   const isEmpty = albums.length === 0;
 
@@ -116,17 +179,26 @@ export function AlbumSection({
               minHeight: 0
             }}
           >
-            {albums.map((album, index) => (
-              <AlbumItem
-                key={album.id}
-                album={album}
-                index={index}
-                isLoading={loadingAlbumId === album.id}
-                onPlay={handleLoadAlbum}
-                onDelete={canDelete(album) ? handleDeleteAlbum : undefined}
-                onInspect={handleInspect}
-              />
-            ))}
+            {canReorder ? (
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext
+                  items={shownAlbums.map((a) => a.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {shownAlbums.map((album, index) => (
+                    <SortableAlbum key={album.id} id={album.id}>
+                      {renderAlbum(album, index)}
+                    </SortableAlbum>
+                  ))}
+                </SortableContext>
+              </DndContext>
+            ) : (
+              shownAlbums.map((album, index) => renderAlbum(album, index))
+            )}
           </div>
         )}
       </div>

@@ -48,6 +48,25 @@ export const SETTING_DEFINITIONS = {
     label: 'Stream start timeout (ms)',
     description: 'Give up on a track whose stream sends no audio within this time.'
   },
+  playlistCacheMinutes: {
+    env: 'PLAYLIST_CACHE_MINUTES',
+    type: 'int',
+    min: 0,
+    max: 10080,
+    default: 15,
+    label: 'Playlist cache (minutes)',
+    description:
+      'Saved track lists show at once; older than this, they are refreshed in the background.'
+  },
+  playlistRefreshMinutes: {
+    env: 'PLAYLIST_REFRESH_MINUTES',
+    type: 'int',
+    min: 0,
+    max: 10080,
+    default: 60,
+    label: 'Playlist auto-refresh (minutes)',
+    description: 'Fetch all saved playlists again in the background this often. 0 = off.'
+  },
   logLevel: {
     env: 'LOG_LEVEL',
     type: 'enum',

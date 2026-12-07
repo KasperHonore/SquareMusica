@@ -200,6 +200,20 @@ export function useSocket() {
     [socket]
   );
 
+  const reorderPlaylists = useCallback(
+    (ids) => {
+      socket?.emit('playlist:reorder', { ids });
+    },
+    [socket]
+  );
+
+  const renamePlaylist = useCallback(
+    (id, name) => {
+      socket?.emit('playlist:rename', { id, name });
+    },
+    [socket]
+  );
+
   const clearError = useCallback(() => {
     setError(null);
   }, []);
@@ -233,6 +247,8 @@ export function useSocket() {
     voiceLeave,
     createPlaylist,
     deletePlaylist,
+    reorderPlaylists,
+    renamePlaylist,
     clearError,
     clearNotice
   };

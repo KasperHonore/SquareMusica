@@ -32,6 +32,7 @@ const { registerStatsRecorder } = await import('./services/statsRecorder.js');
 const { logger } = await import('./utils/logger.js');
 const { updateYtDlp } = await import('./integrations/youtube.js');
 const { initSettings } = await import('./services/settings.js');
+const { startPlaylistRefresh, stopPlaylistRefresh } = await import('./services/listCache.js');
 
 const PORT = process.env.PORT || 3000;
 
@@ -64,6 +65,9 @@ async function start() {
     void updateYtDlp();
     setInterval(() => void updateYtDlp(), 24 * 60 * 60 * 1000).unref();
 
+    // Keep saved playlists' cached track lists current in the background.
+    startPlaylistRefresh();
+
     // Login to Discord
     await client.login(process.env.DISCORD_TOKEN);
 
@@ -82,6 +86,7 @@ async function start() {
 process.on('SIGINT', () => {
   logger.info('Shutting down...');
   shutdownSocketServer();
+  stopPlaylistRefresh();
   db.close();
   client.destroy();
   httpServer.close(() => {
@@ -93,6 +98,7 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   logger.info('Received SIGTERM, shutting down...');
   shutdownSocketServer();
+  stopPlaylistRefresh();
   db.close();
   client.destroy();
   httpServer.close(() => {

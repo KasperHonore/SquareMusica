@@ -14,7 +14,8 @@ import {
   handleVoiceJoin,
   handleVoiceLeave
 } from './handlers.js';
-import { canDeletePlaylist } from '../../shared/playlistOwnership.js';
+import { canDeletePlaylist, isIdList, parsePlaylistName } from '../../shared/playlistOwnership.js';
+import { isAdmin } from '../../shared/admin.js';
 
 let io;
 let progressInterval;
@@ -128,6 +129,28 @@ export function setupSocketServer(httpServer) {
         logger.info(`[Playlist] Deleted ${id} by ${socket.user.username}`);
         broadcastPlaylistsUpdate();
       }
+    });
+
+    socket.on(ClientEvents.PLAYLIST_REORDER, ({ ids } = {}) => {
+      if (!isAdmin(socket.user)) {
+        socket.emit('error', { message: 'Only admins can reorder playlists.' });
+        return;
+      }
+      if (!isIdList(ids)) return;
+      if (db.reorderPlaylists(ids)) broadcastPlaylistsUpdate();
+    });
+
+    socket.on(ClientEvents.PLAYLIST_RENAME, ({ id, name } = {}) => {
+      if (!isAdmin(socket.user)) {
+        socket.emit('error', { message: 'Only admins can rename playlists.' });
+        return;
+      }
+      const newName = parsePlaylistName(name);
+      if (!newName) {
+        socket.emit('error', { message: 'Playlist name must be 1-100 characters.' });
+        return;
+      }
+      if (db.renamePlaylist(id, newName)) broadcastPlaylistsUpdate();
     });
 
     socket.on('disconnect', () => {

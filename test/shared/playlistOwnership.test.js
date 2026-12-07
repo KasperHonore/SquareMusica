@@ -1,5 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { canDeletePlaylist } from '../../src/shared/playlistOwnership.js';
+import {
+  canDeletePlaylist,
+  isIdList,
+  parsePlaylistName
+} from '../../src/shared/playlistOwnership.js';
 import { isAdmin } from '../../src/shared/admin.js';
 
 const alice = { username: 'alice', discord_id: '1' };
@@ -41,5 +45,24 @@ describe('canDeletePlaylist', () => {
   it('refuses without playlist or user', () => {
     expect(canDeletePlaylist(null, alice)).toBe(false);
     expect(canDeletePlaylist({ created_by: 'alice' }, null)).toBe(false);
+  });
+});
+
+describe('isIdList', () => {
+  it('accepts unique string ids only', () => {
+    expect(isIdList(['a', 'b'])).toBe(true);
+    expect(isIdList([])).toBe(false);
+    expect(isIdList(['a', 'a'])).toBe(false);
+    expect(isIdList(['a', 1])).toBe(false);
+    expect(isIdList('a')).toBe(false);
+  });
+});
+
+describe('parsePlaylistName', () => {
+  it('trims and limits the name', () => {
+    expect(parsePlaylistName('  Party  ')).toBe('Party');
+    expect(parsePlaylistName('   ')).toBeNull();
+    expect(parsePlaylistName('x'.repeat(101))).toBeNull();
+    expect(parsePlaylistName(5)).toBeNull();
   });
 });

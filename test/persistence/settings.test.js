@@ -21,3 +21,37 @@ describe('settings', () => {
     expect(manager.getSetting('volume')).toBe('75');
   });
 });
+
+describe('list cache', () => {
+  it('stores and overwrites track lists', () => {
+    manager = new DatabaseManager(':memory:');
+    expect(manager.getListCache('k')).toBeNull();
+    manager.setListCache('k', [{ id: 1 }], 100);
+    expect(manager.getListCache('k')).toEqual({ data: [{ id: 1 }], fetchedAt: 100 });
+    manager.setListCache('k', { tracks: [] }, 200);
+    expect(manager.getListCache('k')).toEqual({ data: { tracks: [] }, fetchedAt: 200 });
+  });
+});
+
+describe('playlist order', () => {
+  it('lists new playlists first, then the admin order', () => {
+    manager = new DatabaseManager(':memory:');
+    manager.createPlaylist('a', 'A', 'u', null, 'x');
+    manager.createPlaylist('b', 'B', 'u', null, 'x');
+    manager.createPlaylist('c', 'C', 'u', null, 'x');
+    expect(manager.reorderPlaylists(['c', 'a'])).toBe(true);
+    expect(manager.getPlaylists().map((p) => p.id)).toEqual(['b', 'c', 'a']);
+    manager.reorderPlaylists(['a', 'b', 'c']);
+    expect(manager.getPlaylists().map((p) => p.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('playlist rename', () => {
+  it('renames an existing playlist only', () => {
+    manager = new DatabaseManager(':memory:');
+    manager.createPlaylist('a', 'Old', 'u', null, 'x');
+    expect(manager.renamePlaylist('a', 'New')).toBe(true);
+    expect(manager.getPlaylistById('a').name).toBe('New');
+    expect(manager.renamePlaylist('missing', 'X')).toBe(false);
+  });
+});

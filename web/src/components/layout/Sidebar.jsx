@@ -122,7 +122,15 @@ const SETTINGS_ITEM = {
 
 export function Sidebar({ activeView = 'search', onViewChange, onSelectPlaylist }) {
   const { user, logout } = useAuth();
-  const { botInfo, albums, loadAlbum, deletePlaylist, createPlaylist } = useSocketContext();
+  const {
+    botInfo,
+    albums,
+    loadAlbum,
+    deletePlaylist,
+    createPlaylist,
+    reorderPlaylists,
+    renamePlaylist
+  } = useSocketContext();
 
   // Map old view IDs to new ones for backwards compat
   const resolvedView =
@@ -255,6 +263,8 @@ export function Sidebar({ activeView = 'search', onViewChange, onSelectPlaylist 
           onDeleteAlbum={deletePlaylist}
           onCreateAlbum={createPlaylist}
           onSelectPlaylist={onSelectPlaylist}
+          onReorderAlbums={reorderPlaylists}
+          onRenameAlbum={renamePlaylist}
           currentUser={user}
         />
       </div>

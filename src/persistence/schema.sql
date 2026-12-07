@@ -62,13 +62,23 @@ CREATE TABLE IF NOT EXISTS playlists (
   spotify_url TEXT NOT NULL,
   cover_image TEXT,
   created_by TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  -- Sidebar order set by an admin; NULL (new playlists) sorts first, newest first.
+  position INTEGER
 );
 
 -- Small key/value store for bot settings that must survive restarts (volume).
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+-- Last fetched track lists of YouTube/Spotify playlists, shown at once while a
+-- fresh copy is fetched in the background.
+CREATE TABLE IF NOT EXISTS list_cache (
+  key TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL
 );
 
 -- Indexes

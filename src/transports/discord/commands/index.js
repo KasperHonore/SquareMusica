@@ -1,7 +1,14 @@
 import { registerCommand } from '../commandHandler.js';
 import { logger } from '../../../utils/logger.js';
 import { handleJoin, handleLeave } from './voice.js';
-import { handlePlay, handlePause, handleResume, handleSkip, handleStop } from './playback.js';
+import {
+  handlePlay,
+  handleContinue,
+  handlePause,
+  handleResume,
+  handleSkip,
+  handleStop
+} from './playback.js';
 import {
   handleQueue,
   handleNowPlaying,
@@ -19,6 +26,7 @@ export function registerAllCommands() {
 
   // Playback
   registerCommand('play', handlePlay);
+  registerCommand('continue', handleContinue);
   registerCommand('pause', handlePause);
   registerCommand('resume', handleResume);
   registerCommand('skip', handleSkip);

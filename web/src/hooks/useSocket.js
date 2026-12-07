@@ -28,6 +28,8 @@ export function useSocket() {
   const [playlists, setPlaylists] = useState([]);
   // { query, channels } when the server asks which voice channel to join.
   const [voiceChoice, setVoiceChoice] = useState(null);
+  // Bumped when saved "Continue" sessions change, so views refetch theirs.
+  const [sessionVersion, setSessionVersion] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -123,6 +125,10 @@ export function useSocket() {
       setError(err.message || 'An error occurred');
     });
 
+    newSocket.on('sessions:update', () => {
+      setSessionVersion((v) => v + 1);
+    });
+
     newSocket.on('voice:choose', (choice) => {
       setVoiceChoice(choice?.channels?.length ? choice : null);
     });
@@ -139,16 +145,23 @@ export function useSocket() {
   }, [user]);
 
   const addToQueue = useCallback(
-    (query) => {
-      socket?.emit('queue:add', { query });
+    (query, options = {}) => {
+      socket?.emit('queue:add', { query, ...options });
     },
     [socket]
   );
 
   const chooseVoiceChannel = useCallback(
     (channelId) => {
-      if (voiceChoice) {
-        socket?.emit('queue:add', { query: voiceChoice.query, channelId });
+      if (voiceChoice?.action === 'restore') {
+        socket?.emit('session:restore', { replace: voiceChoice.replace !== false, channelId });
+      } else if (voiceChoice) {
+        socket?.emit('queue:add', {
+          query: voiceChoice.query,
+          shuffle: voiceChoice.shuffle === true,
+          replace: voiceChoice.replace === true,
+          channelId
+        });
       }
       setVoiceChoice(null);
     },
@@ -156,6 +169,14 @@ export function useSocket() {
   );
 
   const cancelVoiceChoice = useCallback(() => setVoiceChoice(null), []);
+
+  // Continue the user's saved session. replace: false adds it after the queue.
+  const restoreSession = useCallback(
+    (replace = true) => {
+      socket?.emit('session:restore', { replace });
+    },
+    [socket]
+  );
 
   const removeFromQueue = useCallback(
     (position) => {
@@ -235,11 +256,13 @@ export function useSocket() {
     botInfo,
     playlists,
     voiceChoice,
+    sessionVersion,
     error,
     notice,
     addToQueue,
     chooseVoiceChannel,
     cancelVoiceChoice,
+    restoreSession,
     removeFromQueue,
     reorderQueue,
     playerControl,

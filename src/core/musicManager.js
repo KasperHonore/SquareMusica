@@ -21,6 +21,8 @@ class MusicManager extends EventEmitter {
     this.getChannelInfo = null;
     this.isConnected = null;
     this._resolutionListenersSetup = false;
+    // Where a restored session's first track should start: { track, position }.
+    this.resumePoint = null;
   }
 
   // Inject dependencies from bot
@@ -180,6 +182,17 @@ class MusicManager extends EventEmitter {
     if (this.player.isPlaying() || this.player.isPaused()) return false;
 
     const connection = this.getConnection?.(this.guildId);
+    if (!connection) return false;
+
+    // A restored session continues its first track where it was.
+    const resume = this.resumePoint;
+    this.resumePoint = null;
+    const current = this.queue.getCurrent();
+    if (resume && current && resume.track === current && resume.position > 0) {
+      const resumed = await this.player.play(current, connection, { startAt: resume.position });
+      if (resumed) return true;
+    }
+
     const { played } = await tryPlayWithFallback(this.player, this.queue, connection);
     if (!played && this.queue.length > 0) {
       this.emit('track:change', null);
@@ -207,8 +220,69 @@ class MusicManager extends EventEmitter {
     return true;
   }
 
+  /**
+   * Remember the rest of the queue (current track onward, with the position in
+   * the current track) for every user who requested one of those tracks, so
+   * each can continue it later. Called before the queue is cleared.
+   */
+  saveSessions() {
+    if (!this.queue || !this.player) return;
+    const remaining = this.queue
+      .getAll()
+      .slice(this.getCurrentIndex(), this.getCurrentIndex() + 1000);
+    if (remaining.length === 0) return;
+
+    const active = this.player.isPlaying() || this.player.isPaused();
+    const session = {
+      tracks: remaining.map((t) => ({ ...t, loopReplay: false, hasPlayed: false })),
+      position: active ? this.player.getPosition() : 0
+    };
+    const userIds = new Set(remaining.map((t) => t.requestedById).filter(Boolean));
+    const now = Date.now();
+    for (const id of userIds) db.setUserSession(String(id), session, now);
+    if (userIds.size > 0) this.emit('sessions:update');
+  }
+
+  /** Summary of a user's saved session for the UI, or null. */
+  getSessionSummary(discordId) {
+    const session = discordId ? db.getUserSession(String(discordId)) : null;
+    if (!session?.tracks?.length) return null;
+    return {
+      title: session.tracks[0].title,
+      artist:
+        session.tracks[0].channel || session.tracks[0].spotifyData?.artists?.join(', ') || null,
+      count: session.tracks.length,
+      position: session.position || 0,
+      savedAt: session.savedAt
+    };
+  }
+
+  /**
+   * Put a user's saved session back into the queue and play it. replace: clear
+   * the current queue first; otherwise it is added after the current tracks.
+   * @returns {Promise<boolean>} false when there is nothing to continue
+   */
+  async restoreSession(discordId, userInfo, { replace = true } = {}) {
+    const session = discordId ? db.getUserSession(String(discordId)) : null;
+    if (!session?.tracks?.length || !this.queue) return false;
+    db.deleteUserSession(String(discordId));
+
+    if (replace) this.stop();
+    const wasEmpty = this.queue.length === 0;
+    this.addTracks(session.tracks, userInfo);
+    // Continue the first track where it was, if it is the one that plays next.
+    if (wasEmpty && session.position > 0) {
+      this.resumePoint = { track: this.queue.getCurrent(), position: session.position };
+    }
+    this.emit('sessions:update');
+    await this.ensurePlaying();
+    return true;
+  }
+
   stop() {
     if (!this.player) return false;
+    this.saveSessions();
+    this.resumePoint = null;
     this.player.stop();
     if (this.queue) {
       this.queue.clear(); // clear() already resets currentIndex to 0

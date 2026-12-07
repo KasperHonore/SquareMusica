@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 );
 
+-- Per user: the queue as it was when it was last cleared (leave, /stop or a
+-- replace), offered as "Continue" in the web UI.
+CREATE TABLE IF NOT EXISTS user_sessions (
+  discord_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  saved_at INTEGER NOT NULL
+);
+
 -- Last fetched track lists of YouTube/Spotify playlists, shown at once while a
 -- fresh copy is fetched in the background.
 CREATE TABLE IF NOT EXISTS list_cache (

@@ -88,9 +88,10 @@ class MusicPlayer extends EventEmitter {
    * Play a track
    * @param {Object} track - Track object with url (or unresolved Spotify track)
    * @param {Object} connection - Voice connection
+   * @param {{ startAt?: number }} [options] - Start this many seconds into the track
    * @returns {Promise<boolean>} True if playback started, false if track failed
    */
-  async play(track, connection) {
+  async play(track, connection, { startAt = 0 } = {}) {
     try {
       logger.info('Player.play() called with track:', track?.title);
 
@@ -116,7 +117,11 @@ class MusicPlayer extends EventEmitter {
       }
 
       logger.info('Playing track URL:', track.url);
-      const streamResult = await getStream(track.url);
+      // Resume part-way only when the track is long enough (not live).
+      const offset =
+        startAt > 0 && track.duration && startAt < track.duration - 1 ? Math.floor(startAt) : 0;
+      const streamResult =
+        offset > 0 ? seekStream(await getStream(track.url), offset) : await getStream(track.url);
       this._currentCleanup = streamResult.cleanup || null;
 
       const resource = createAudioResource(streamResult.stream, {
@@ -127,7 +132,7 @@ class MusicPlayer extends EventEmitter {
       this._applyVolume();
 
       this.currentTrack = track;
-      this.startTime = Date.now();
+      this.startTime = Date.now() - offset * 1000;
       this.pausedAt = null;
 
       connection.subscribe(this.audioPlayer);

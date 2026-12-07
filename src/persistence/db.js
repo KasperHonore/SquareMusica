@@ -739,6 +739,42 @@ export class DatabaseManager {
     }
   }
 
+  getUserSession(discordId) {
+    try {
+      const row = this.db
+        .prepare('SELECT data, saved_at FROM user_sessions WHERE discord_id = ?')
+        .get(discordId);
+      return row ? { ...JSON.parse(row.data), savedAt: row.saved_at } : null;
+    } catch (error) {
+      logger.error('[Database] getUserSession failed:', error.message);
+      return null;
+    }
+  }
+
+  setUserSession(discordId, data, savedAt) {
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO user_sessions (discord_id, data, saved_at) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at'
+        )
+        .run(discordId, JSON.stringify(data), savedAt);
+      return true;
+    } catch (error) {
+      logger.error('[Database] setUserSession failed:', error.message);
+      return false;
+    }
+  }
+
+  deleteUserSession(discordId) {
+    try {
+      this.db.prepare('DELETE FROM user_sessions WHERE discord_id = ?').run(discordId);
+      return true;
+    } catch (error) {
+      logger.error('[Database] deleteUserSession failed:', error.message);
+      return false;
+    }
+  }
+
   getListCache(key) {
     try {
       const row = this.db.prepare('SELECT data, fetched_at FROM list_cache WHERE key = ?').get(key);

@@ -95,6 +95,8 @@ Optional variables:
 
 ### 3. Register Commands
 
+The bot registers its slash commands on every start. To register them by hand:
+
 ```bash
 npm run register
 ```

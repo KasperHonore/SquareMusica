@@ -12,7 +12,8 @@ import {
   handleQueueReorder,
   handlePlayerControl,
   handleVoiceJoin,
-  handleVoiceLeave
+  handleVoiceLeave,
+  handleSessionRestore
 } from './handlers.js';
 import { canDeletePlaylist, isIdList, parsePlaylistName } from '../../shared/playlistOwnership.js';
 import { isAdmin } from '../../shared/admin.js';
@@ -105,6 +106,7 @@ export function setupSocketServer(httpServer) {
     socket.on(ClientEvents.PLAYER_CONTROL, handlePlayerControl(socket));
     socket.on(ClientEvents.VOICE_JOIN, handleVoiceJoin(socket));
     socket.on(ClientEvents.VOICE_LEAVE, handleVoiceLeave(socket));
+    socket.on(ClientEvents.SESSION_RESTORE, handleSessionRestore(socket));
 
     // Playlist event handlers
     socket.on(ClientEvents.PLAYLIST_CREATE, ({ name, spotifyUrl, coverImage }) => {
@@ -196,6 +198,13 @@ export function setupSocketServer(httpServer) {
           context ? `channel=${context.channelName}` : 'null'
         );
         io.emit(ServerEvents.VOICE_CONTEXT, context);
+      }
+    ],
+    [
+      // Saved "Continue" sessions changed; clients refetch their own.
+      'sessions:update',
+      () => {
+        io.emit(ServerEvents.SESSIONS_UPDATE);
       }
     ]
   ];

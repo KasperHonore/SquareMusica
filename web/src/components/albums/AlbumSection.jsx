@@ -71,10 +71,10 @@ export function AlbumSection({
   };
   const [loadingAlbumId, setLoadingAlbumId] = useState(null);
 
-  const handleLoadAlbum = async (album) => {
+  const handleLoadAlbum = async (album, options) => {
     setLoadingAlbumId(album.id);
     try {
-      await onLoadAlbum?.(album);
+      await onLoadAlbum?.(album, options);
     } finally {
       setTimeout(() => setLoadingAlbumId(null), 300);
     }
@@ -106,6 +106,7 @@ export function AlbumSection({
       index={index}
       isLoading={loadingAlbumId === album.id}
       onPlay={handleLoadAlbum}
+      onShuffle={(a) => handleLoadAlbum(a, { shuffle: true })}
       onDelete={canDelete(album) ? handleDeleteAlbum : undefined}
       onRename={currentUser?.isAdmin && onRenameAlbum ? onRenameAlbum : undefined}
       onInspect={handleInspect}

@@ -55,3 +55,18 @@ describe('playlist rename', () => {
     expect(manager.renamePlaylist('missing', 'X')).toBe(false);
   });
 });
+
+describe('user sessions', () => {
+  it('stores, overwrites and deletes a session per user', () => {
+    manager = new DatabaseManager(':memory:');
+    expect(manager.getUserSession('u1')).toBeNull();
+    manager.setUserSession('u1', { tracks: [{ title: 'A' }], position: 5 }, 100);
+    expect(manager.getUserSession('u1')).toEqual({
+      tracks: [{ title: 'A' }],
+      position: 5,
+      savedAt: 100
+    });
+    manager.deleteUserSession('u1');
+    expect(manager.getUserSession('u1')).toBeNull();
+  });
+});

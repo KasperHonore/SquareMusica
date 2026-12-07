@@ -2,7 +2,7 @@ import { MessageFlags } from 'discord.js';
 import { getConnection, setChannelCache } from '../voiceManager.js';
 import { requireVoiceConnection } from './utils/checks.js';
 import { musicManager } from '../../../core/musicManager.js';
-import { resolveQuery, tryPlayWithFallback } from '../../../services/trackResolver.js';
+import { resolveQuery } from '../../../services/trackResolver.js';
 import { resolutionManager } from '../../../services/resolutionManager.js';
 import { advanceAndPlay, getPlayer, getQueue } from '../../../services/playback.js';
 import { botEvents } from '../../../events/bus.js';
@@ -13,6 +13,8 @@ import {
   captureTrack
 } from '../../../shared/statsEvents.js';
 import { logger } from '../../../utils/logger.js';
+import { shuffled } from '../../../shared/shuffle.js';
+import { ensureVoiceForPlayback } from '../autoJoin.js';
 import {
   addTracksToQueue,
   resolveQueryErrorToMessage,
@@ -41,6 +43,8 @@ export async function handlePlay(interaction) {
   const member = interaction.member;
   const voiceChannel = member.voice?.channel;
   const query = interaction.options.getString('query');
+  const shuffle = interaction.options.getBoolean('shuffle') === true;
+  const replace = interaction.options.getBoolean('replace') === true;
 
   if (!voiceChannel) {
     return interaction.reply({
@@ -68,12 +72,15 @@ export async function handlePlay(interaction) {
       return interaction.editReply(resolveQueryErrorToMessage(error, 'Failed to process query.'));
     }
 
+    // replace: drop the current queue (and any remembered position) first.
+    if (replace) musicManager.stop();
+
     const { tracks, lazyResolution } = addTracksToQueue({
       musicManager,
       resolutionManager,
       queue: q,
       currentIndex: q.currentIndex,
-      rawTracks,
+      rawTracks: shuffle ? shuffled(rawTracks) : rawTracks,
       userInfo
     });
 
@@ -88,14 +95,8 @@ export async function handlePlay(interaction) {
       musicManager.emitState();
     }
 
-    // Start playing if not already
-    if (!p.isPlaying() && !p.isPaused()) {
-      const { played } = await tryPlayWithFallback(p, q, connection);
-      if (!played && q.length > 0) {
-        musicManager.emit('track:change', null);
-        musicManager.emitState();
-      }
-    }
+    // Start playing if not already.
+    await musicManager.ensurePlaying();
 
     if (tracks.length === 1) {
       const position = q.length;
@@ -115,6 +116,39 @@ export async function handlePlay(interaction) {
   } catch (error) {
     logger.error('Play error:', error);
     await interaction.editReply('Failed to play track.');
+  }
+}
+
+export async function handleContinue(interaction) {
+  const userId = interaction.user.id;
+  if (!musicManager.getSessionSummary(userId)) {
+    return interaction.reply({ content: 'Nothing to continue.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply();
+  try {
+    const voice = await ensureVoiceForPlayback({ discordId: userId });
+    if (voice.choose) {
+      return interaction.editReply('Join a voice channel first.');
+    }
+    if (voice.error) {
+      return interaction.editReply(voice.error);
+    }
+
+    const userInfo = {
+      username: interaction.user.username,
+      id: userId,
+      avatar: interaction.user.avatar
+    };
+    const replace = interaction.options.getBoolean('add') !== true;
+    await musicManager.restoreSession(userId, userInfo, { replace });
+    const current = musicManager.getCurrentTrack();
+    await interaction.editReply(
+      current ? `Continuing with **${current.title}**` : 'Continuing your queue.'
+    );
+  } catch (error) {
+    logger.error('Continue error:', error);
+    await interaction.editReply('Failed to continue.');
   }
 }
 

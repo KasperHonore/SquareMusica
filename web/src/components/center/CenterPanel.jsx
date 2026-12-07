@@ -1,6 +1,7 @@
 import { useAuth } from '../../context/AuthContext';
 import { useSocketContext } from '../../context/SocketContext';
 import { BrowseView } from './BrowseView';
+import { ContinueCard } from './ContinueCard';
 import { SearchResults } from './SearchResults';
 import { PlaylistsView } from './PlaylistsView';
 import { SearchBar } from './SearchBar';
@@ -113,7 +114,12 @@ export function CenterPanel({
           />
         );
       default:
-        return <BrowseView onViewChange={onViewChange} albums={albums} onLoadAlbum={loadAlbum} />;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <ContinueCard />
+            <BrowseView onViewChange={onViewChange} albums={albums} onLoadAlbum={loadAlbum} />
+          </div>
+        );
     }
   };
 

@@ -32,6 +32,8 @@ const { registerStatsRecorder } = await import('./services/statsRecorder.js');
 const { logger } = await import('./utils/logger.js');
 const { updateYtDlp } = await import('./integrations/youtube.js');
 const { initSettings } = await import('./services/settings.js');
+const { registerSlashCommands } =
+  await import('./transports/discord/commands/registerSlashCommands.js');
 const { startPlaylistRefresh, stopPlaylistRefresh } = await import('./services/listCache.js');
 
 const PORT = process.env.PORT || 3000;
@@ -70,6 +72,9 @@ async function start() {
 
     // Login to Discord
     await client.login(process.env.DISCORD_TOKEN);
+
+    // Keep slash commands in sync with this version (no manual `npm run register`).
+    void registerSlashCommands();
 
     // Start HTTP server
     httpServer.listen(PORT, () => {

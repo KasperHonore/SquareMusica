@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Remove } from '../icons';
+import { Play, Remove, Shuffle } from '../icons';
 
 const CHIP_COLORS = ['#e8c87a', '#9b7fe8', '#7ec87a', '#e87a7a', '#7ac4e8', '#e8a87a'];
 
@@ -18,6 +18,7 @@ export function AlbumItem({
   index = 0,
   isLoading = false,
   onPlay,
+  onShuffle,
   onDelete,
   onRename,
   onInspect
@@ -63,7 +64,8 @@ export function AlbumItem({
       draftName === null &&
       !e.target.closest('.album-thumbnail') &&
       !e.target.closest('.delete-button') &&
-      !e.target.closest('.rename-button')
+      !e.target.closest('.rename-button') &&
+      !e.target.closest('.shuffle-button')
     ) {
       onInspect?.(album);
     }
@@ -231,6 +233,34 @@ export function AlbumItem({
           {trackLabel}
         </span>
       </div>
+
+      {/* Shuffle play — visible on hover */}
+      {isHovered && onShuffle && draftName === null && (
+        <button
+          className="shuffle-button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onShuffle(album);
+          }}
+          disabled={isLoading}
+          title="Play shuffled"
+          aria-label={`Play playlist ${album.name} shuffled`}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'var(--color-text-muted)',
+            cursor: 'pointer',
+            padding: '3px',
+            borderRadius: '4px',
+            flexShrink: 0,
+            display: 'flex'
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-text-muted)')}
+        >
+          <Shuffle size={12} />
+        </button>
+      )}
 
       {/* Rename button (admins) — visible on hover */}
       {isHovered && onRename && draftName === null && (

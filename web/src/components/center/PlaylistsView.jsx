@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Play, Shuffle } from '../icons';
 
 /**
  * PlaylistsView - Card grid with "New Playlist" dashed card + playlist cards
@@ -189,14 +190,49 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
       .finally(() => setIsLoading(false));
   }, [playlist?.id]);
 
-  const handleAddAll = () => {
+  // replace: true plays now instead of the current queue; false appends.
+  const startPlaylist = (options) => {
     if (playlist?.spotifyUrl) {
-      onAddToQueue?.(playlist.spotifyUrl);
+      onAddToQueue?.(playlist.spotifyUrl, options);
     }
   };
 
   const handleAddTrack = (spotifyUrl) => {
     onAddToQueue?.(spotifyUrl);
+  };
+
+  const disabled = isLoading || tracks.length === 0;
+
+  const bigButton = {
+    flex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '6px',
+    padding: '8px 14px',
+    borderRadius: '8px',
+    fontSize: '13px',
+    fontWeight: 500,
+    border: 'none',
+    fontFamily: 'var(--font-body)',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.5 : 1,
+    whiteSpace: 'nowrap'
+  };
+
+  const smallButton = {
+    flex: 1,
+    background: 'none',
+    border: 'none',
+    padding: '2px 0',
+    fontSize: '11px',
+    fontFamily: 'var(--font-body)',
+    color: 'var(--color-text-muted)',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.5 : 1,
+    whiteSpace: 'nowrap',
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px'
   };
 
   const resultAddStyle = {
@@ -306,29 +342,49 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
               : `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`}
           </p>
         </div>
-        <button
-          onClick={handleAddAll}
-          disabled={isLoading || tracks.length === 0}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 14px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            fontWeight: 500,
-            cursor: isLoading || tracks.length === 0 ? 'not-allowed' : 'pointer',
-            transition: 'all 0.12s',
-            border: 'none',
-            fontFamily: 'var(--font-body)',
-            background: 'var(--color-accent)',
-            color: '#0d0d0f',
-            opacity: isLoading || tracks.length === 0 ? 0.5 : 1,
-            flexShrink: 0
-          }}
-        >
-          Add All to Queue
-        </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => startPlaylist({ replace: true })}
+              disabled={disabled}
+              title="Replace the queue and play now"
+              style={{ ...bigButton, background: 'var(--color-accent)', color: '#0d0d0f' }}
+            >
+              <Play size={14} />
+              Play
+            </button>
+            <button
+              onClick={() => startPlaylist({ replace: true, shuffle: true })}
+              disabled={disabled}
+              title="Replace the queue and play in random order"
+              style={{
+                ...bigButton,
+                background: 'transparent',
+                border: '1px solid var(--color-border-strong)',
+                color: 'var(--color-text-primary)'
+              }}
+            >
+              <Shuffle size={14} />
+              Shuffle
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => startPlaylist({ replace: false })}
+              disabled={disabled}
+              style={smallButton}
+            >
+              Play (add to queue)
+            </button>
+            <button
+              onClick={() => startPlaylist({ replace: false, shuffle: true })}
+              disabled={disabled}
+              style={smallButton}
+            >
+              Shuffle (add to queue)
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Track list */}

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { db } from '../../../persistence/db.js';
 import { logger } from '../../../utils/logger.js';
+import { isAdmin } from '../../../shared/admin.js';
 
 // Guard so the production misconfiguration warning is logged at most once per
 // process instead of on every request.
@@ -85,6 +86,16 @@ export function authMiddleware(req, res, next) {
 
   req.user = user;
   req.token = token;
+  next();
+}
+
+/**
+ * Admin-only routes. Use after authMiddleware. Admins are set with ADMIN_IDS.
+ */
+export function adminMiddleware(req, res, next) {
+  if (!isAdmin(req.user)) {
+    return res.status(403).json({ error: 'Admin only' });
+  }
   next();
 }
 

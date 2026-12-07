@@ -5,6 +5,7 @@ import { existsSync } from 'fs';
 import { StreamType } from '@discordjs/voice';
 import ffmpegStatic from 'ffmpeg-static';
 import { logger } from '../utils/logger.js';
+import { getRuntimeSetting } from '../shared/runtimeSettings.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -53,53 +54,34 @@ function setCachedSearch(key, results) {
 // Cap concurrent yt-dlp metadata processes (search / getInfo / getPlaylist) so a
 // burst of requests can't spawn unbounded child processes. Long-lived playback
 // streams (getStream) are intentionally excluded; they are guarded by a watchdog.
-const MAX_METADATA_CONCURRENCY = (() => {
-  const n = parseInt(process.env.YT_DLP_MAX_CONCURRENCY, 10);
-  return Number.isNaN(n) || n < 1 ? 4 : n;
-})();
-
-// Watchdog timeout: kill a getStream yt-dlp that produces no output and never exits.
-const STREAM_START_TIMEOUT_MS = (() => {
-  const n = parseInt(process.env.YT_DLP_STREAM_TIMEOUT_MS, 10);
-  return Number.isNaN(n) || n < 1 ? 15_000 : n;
-})();
-
-// Bound the queue of callers waiting for a metadata slot. Without this, a stall
-// in yt-dlp could let waiters (and their pending requests/file descriptors) grow
-// without limit. Past the cap, new acquires are rejected so the caller returns an
-// error instead of piling up.
-const MAX_METADATA_WAITERS = (() => {
-  const n = parseInt(process.env.YT_DLP_MAX_QUEUE, 10);
-  return Number.isNaN(n) || n < 1 ? 50 : n;
-})();
-
-// Max videos imported from one YouTube playlist.
-const PLAYLIST_LIMIT = (() => {
-  const n = parseInt(process.env.YOUTUBE_PLAYLIST_LIMIT, 10);
-  return Number.isNaN(n) || n < 1 ? 50 : n;
-})();
+// Limits come from runtime settings (env var, overridable by an admin):
+// - ytDlpMaxConcurrency: concurrent metadata processes
+// - ytDlpStreamTimeoutMs: watchdog that kills a getStream yt-dlp producing no
+//   output and never exiting
+// - ytDlpMaxQueue: callers waiting for a metadata slot. Past the cap, new
+//   acquires are rejected so a yt-dlp stall can't pile up requests without limit.
+// - youtubePlaylistLimit: max videos imported from one YouTube playlist
 
 let activeMetadata = 0;
 const metadataWaiters = [];
 
 function acquireMetadataSlot() {
-  if (activeMetadata < MAX_METADATA_CONCURRENCY) {
+  if (activeMetadata < getRuntimeSetting('ytDlpMaxConcurrency')) {
     activeMetadata++;
     return Promise.resolve();
   }
-  if (metadataWaiters.length >= MAX_METADATA_WAITERS) {
+  if (metadataWaiters.length >= getRuntimeSetting('ytDlpMaxQueue')) {
     return Promise.reject(new Error('yt-dlp metadata queue is full; try again later'));
   }
   return new Promise((resolve) => metadataWaiters.push(resolve));
 }
 
 function releaseMetadataSlot() {
-  const next = metadataWaiters.shift();
-  if (next) {
-    // Hand the in-use slot directly to the next waiter.
-    next();
-  } else {
-    activeMetadata--;
+  activeMetadata--;
+  // The limit can change at runtime, so start as many waiters as it now allows.
+  while (metadataWaiters.length > 0 && activeMetadata < getRuntimeSetting('ytDlpMaxConcurrency')) {
+    activeMetadata++;
+    metadataWaiters.shift()();
   }
 }
 
@@ -140,17 +122,22 @@ const YT_DLP_PATH = getYtDlpPath();
 /**
  * Update the yt-dlp binary in place (`yt-dlp -U`). YouTube changes often and a
  * stale yt-dlp is the most common reason playback breaks, so this runs at startup
- * and daily. Set YT_DLP_AUTO_UPDATE=false to turn it off. Never throws: a failed
- * update just keeps the current binary.
+ * and daily unless the ytDlpAutoUpdate setting is off; `force` (the admin's
+ * "update now") ignores that setting. Never throws: a failed update just keeps
+ * the current binary.
+ * @param {{ force?: boolean }} [options]
+ * @returns {Promise<{ ok: boolean, message: string }|null>} null when skipped
  */
-export async function updateYtDlp() {
-  if (process.env.YT_DLP_AUTO_UPDATE === 'false') return;
+export async function updateYtDlp({ force = false } = {}) {
+  if (!force && !getRuntimeSetting('ytDlpAutoUpdate')) return null;
   try {
     const { stdout } = await execFileAsync(YT_DLP_PATH, ['-U'], { timeout: 120_000 });
     const lastLine = stdout.trim().split('\n').pop();
     logger.info(`[yt-dlp] ${lastLine}`);
+    return { ok: true, message: lastLine };
   } catch (error) {
     logger.warn('[yt-dlp] Update failed, keeping current version:', error.message);
+    return { ok: false, message: error.message };
   }
 }
 
@@ -384,13 +371,14 @@ export async function getStream(url) {
     // Startup watchdog: if yt-dlp emits no data and hasn't exited within the
     // timeout, it is hung (e.g. waiting on a prompt) and would leak the process.
     // Kill it and surface an error so playback can fall back to the next track.
+    const timeoutMs = getRuntimeSetting('ytDlpStreamTimeoutMs');
     watchdog = setTimeout(() => {
       watchdog = null;
       logger.error(
-        `[Stream] yt-dlp produced no output within ${STREAM_START_TIMEOUT_MS}ms for ${url}; killing process`
+        `[Stream] yt-dlp produced no output within ${timeoutMs}ms for ${url}; killing process`
       );
       cleanup(new Error('yt-dlp stream startup timed out'));
-    }, STREAM_START_TIMEOUT_MS);
+    }, timeoutMs);
 
     // First byte means yt-dlp is healthy; stand the watchdog down.
     ytdlp.stdout.once('data', () => {
@@ -553,10 +541,10 @@ export async function getPlaylistInfo(url) {
 /**
  * Get all videos from a playlist
  * @param {string} url - Playlist URL
- * @param {number} limit - Max videos (default YOUTUBE_PLAYLIST_LIMIT, else 50)
+ * @param {number} limit - Max videos (default: youtubePlaylistLimit setting)
  * @returns {Promise<Array>} Array of track objects
  */
-export async function getPlaylist(url, limit = PLAYLIST_LIMIT) {
+export async function getPlaylist(url, limit = getRuntimeSetting('youtubePlaylistLimit')) {
   try {
     const args = [
       '--dump-json',

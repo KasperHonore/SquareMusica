@@ -15,7 +15,8 @@ export function AlbumSection({
   onLoadAlbum,
   onDeleteAlbum,
   onCreateAlbum,
-  onSelectPlaylist
+  onSelectPlaylist,
+  currentUser
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loadingAlbumId, setLoadingAlbumId] = useState(null);
@@ -29,7 +30,14 @@ export function AlbumSection({
     }
   };
 
+  // Mirrors the server rule: creator or admin; old playlists without a creator
+  // can be deleted by anyone.
+  const canDelete = (album) =>
+    Boolean(currentUser) &&
+    (currentUser.isAdmin || !album.createdBy || album.createdBy === currentUser.username);
+
   const handleDeleteAlbum = (album) => {
+    if (!window.confirm(`Delete playlist "${album.name}"?`)) return;
     onDeleteAlbum?.(album.id);
   };
 
@@ -115,7 +123,7 @@ export function AlbumSection({
                 index={index}
                 isLoading={loadingAlbumId === album.id}
                 onPlay={handleLoadAlbum}
-                onDelete={handleDeleteAlbum}
+                onDelete={canDelete(album) ? handleDeleteAlbum : undefined}
                 onInspect={handleInspect}
               />
             ))}

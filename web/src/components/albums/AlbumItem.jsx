@@ -183,7 +183,7 @@ export function AlbumItem({ album, index = 0, isLoading = false, onPlay, onDelet
       </div>
 
       {/* Delete button — visible on hover */}
-      {isHovered && (
+      {isHovered && onDelete && (
         <button
           className="delete-button"
           onClick={(e) => {

@@ -9,6 +9,7 @@ import {
 } from '../../../integrations/spotify.js';
 import { normalizePlaylistUrl, getPlaylist } from '../../../integrations/youtube.js';
 import { logger } from '../../../utils/logger.js';
+import { canDeletePlaylist } from '../../../shared/playlistOwnership.js';
 
 const router = Router();
 
@@ -112,9 +113,18 @@ router.get('/:id/tracks', async (req, res) => {
 router.delete('/:id', (req, res) => {
   try {
     const { id } = req.params;
-    const deleted = db.deletePlaylist(id);
+    const playlist = db.getPlaylistById(id);
 
-    if (!deleted) {
+    if (!playlist) {
+      return res.status(404).json({ error: 'Playlist not found' });
+    }
+    if (!canDeletePlaylist(playlist, req.user)) {
+      return res
+        .status(403)
+        .json({ error: 'Only the creator or an admin can delete this playlist' });
+    }
+
+    if (!db.deletePlaylist(id)) {
       return res.status(404).json({ error: 'Playlist not found' });
     }
 

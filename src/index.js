@@ -31,8 +31,12 @@ const { getPlayer, getQueue } = await import('./services/playback.js');
 const { registerStatsRecorder } = await import('./services/statsRecorder.js');
 const { logger } = await import('./utils/logger.js');
 const { updateYtDlp } = await import('./integrations/youtube.js');
+const { initSettings } = await import('./services/settings.js');
 
 const PORT = process.env.PORT || 3000;
+
+// Apply admin overrides saved from the web UI before anything reads a setting.
+initSettings();
 
 // Create HTTP server from Express app
 const httpServer = createServer(app);

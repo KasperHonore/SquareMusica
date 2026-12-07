@@ -701,6 +701,16 @@ export class DatabaseManager {
     }
   }
 
+  deleteSetting(key) {
+    try {
+      this.db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+      return true;
+    } catch (error) {
+      logger.error('[Database] deleteSetting failed:', error.message);
+      return false;
+    }
+  }
+
   close() {
     this.db.close();
   }

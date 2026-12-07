@@ -14,6 +14,7 @@ import {
   handleVoiceJoin,
   handleVoiceLeave
 } from './handlers.js';
+import { canDeletePlaylist } from '../../shared/playlistOwnership.js';
 
 let io;
 let progressInterval;
@@ -115,7 +116,13 @@ export function setupSocketServer(httpServer) {
       }
     });
 
-    socket.on(ClientEvents.PLAYLIST_DELETE, ({ id }) => {
+    socket.on(ClientEvents.PLAYLIST_DELETE, ({ id } = {}) => {
+      const playlist = db.getPlaylistById(id);
+      if (!playlist) return;
+      if (!canDeletePlaylist(playlist, socket.user)) {
+        socket.emit('error', { message: 'Only the creator or an admin can delete this playlist.' });
+        return;
+      }
       const deleted = db.deletePlaylist(id);
       if (deleted) {
         logger.info(`[Playlist] Deleted ${id} by ${socket.user.username}`);

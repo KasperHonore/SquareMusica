@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { db } from '../../../persistence/db.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { logger } from '../../../utils/logger.js';
+import { isAdmin } from '../../../shared/admin.js';
 
 const router = Router();
 
@@ -140,7 +141,7 @@ router.get('/callback', async (req, res) => {
  */
 router.get('/me', authMiddleware, (req, res) => {
   res.json({
-    user: req.user
+    user: { ...req.user, isAdmin: isAdmin(req.user) }
   });
 });
 

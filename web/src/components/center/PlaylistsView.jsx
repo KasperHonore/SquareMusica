@@ -163,6 +163,39 @@ export function PlaylistsView({
   );
 }
 
+/** Track cover; shows the note icon when there is none or it fails to load. */
+function TrackThumb({ src }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ color: 'var(--color-text-muted)' }}
+    >
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </svg>
+  );
+}
+
 /**
  * PlaylistDetailView - Inline detail view showing playlist tracks
  */
@@ -486,30 +519,7 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
                   justifyContent: 'center'
                 }}
               >
-                {track.albumArt ? (
-                  <img
-                    src={track.albumArt}
-                    alt=""
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    loading="lazy"
-                  />
-                ) : (
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    style={{ color: 'var(--color-text-muted)' }}
-                  >
-                    <path d="M9 18V5l12-2v13" />
-                    <circle cx="6" cy="18" r="3" />
-                    <circle cx="18" cy="16" r="3" />
-                  </svg>
-                )}
+                <TrackThumb src={track.albumArt} />
               </div>
 
               {/* Track info */}

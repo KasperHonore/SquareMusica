@@ -10,6 +10,7 @@ vi.mock('../../src/persistence/db.js', () => ({
 }));
 vi.mock('../../src/integrations/youtube.js', () => ({
   getPlaylist: vi.fn(),
+  withStableThumbnail: vi.fn((t) => t),
   normalizePlaylistUrl: vi.fn((url) => (url.includes('youtube.com') ? url : null))
 }));
 vi.mock('../../src/integrations/spotify.js', () => ({

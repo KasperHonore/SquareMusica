@@ -142,6 +142,32 @@ export async function updateYtDlp({ force = false } = {}) {
 }
 
 /**
+ * Stable thumbnail for a video. The links yt-dlp lists for playlist and search
+ * entries carry a signature (sqp/rs) that YouTube often answers with 404.
+ * @param {string} videoId
+ * @returns {string|null}
+ */
+export function videoThumbnail(videoId) {
+  return /^[\w-]{11}$/.test(videoId || '')
+    ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`
+    : null;
+}
+
+/**
+ * The same, from a watch URL; keeps the given thumbnail when the URL has no id.
+ * @param {{ url?: string, thumbnail?: string|null }} track
+ */
+export function withStableThumbnail(track) {
+  let id = null;
+  try {
+    id = new URL(track.url).searchParams.get('v');
+  } catch {
+    // not a URL
+  }
+  return { ...track, thumbnail: videoThumbnail(id) || track.thumbnail || null };
+}
+
+/**
  * Check if URL is a valid YouTube link
  * @param {string} url - URL to check
  * @returns {boolean}
@@ -206,7 +232,7 @@ export async function search(query, limit = 5) {
           title: data.title || 'Unknown',
           url: `https://www.youtube.com/watch?v=${data.id}`,
           duration: data.duration || 0,
-          thumbnail: data.thumbnail || data.thumbnails?.[0]?.url || null,
+          thumbnail: videoThumbnail(data.id) || data.thumbnail || data.thumbnails?.[0]?.url || null,
           channel: data.channel || data.uploader || 'Unknown'
         };
       });
@@ -579,7 +605,7 @@ export async function getPlaylist(url, limit = getRuntimeSetting('youtubePlaylis
           title: data.title || 'Unknown',
           url: `https://www.youtube.com/watch?v=${data.id}`,
           duration: data.duration || 0,
-          thumbnail: data.thumbnail || data.thumbnails?.[0]?.url || null,
+          thumbnail: videoThumbnail(data.id) || data.thumbnail || data.thumbnails?.[0]?.url || null,
           channel: data.channel || data.uploader || 'Unknown'
         };
       });

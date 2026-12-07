@@ -1,7 +1,7 @@
 import { db } from '../persistence/db.js';
 import { getRuntimeSetting } from '../shared/runtimeSettings.js';
 import { logger } from '../utils/logger.js';
-import { getPlaylist, normalizePlaylistUrl } from '../integrations/youtube.js';
+import { getPlaylist, normalizePlaylistUrl, withStableThumbnail } from '../integrations/youtube.js';
 import {
   parseSpotifyUrl,
   getPublicPlaylistTracks,
@@ -68,9 +68,10 @@ function spotifySource(type, id) {
 }
 
 /** YouTube playlist videos (cached per playlist and current limit). */
-export function getYouTubePlaylistCached(url) {
+export async function getYouTubePlaylistCached(url) {
   const { key, fetcher } = youTubeSource(url);
-  return getCachedList(key, fetcher);
+  // Also fixes thumbnails in lists cached before stable links were used.
+  return (await getCachedList(key, fetcher)).map(withStableThumbnail);
 }
 
 /** Spotify playlist tracks ({ tracks, total, truncated }). */

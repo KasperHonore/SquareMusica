@@ -1,12 +1,14 @@
 import { useAuth } from '../../context/AuthContext';
 import { useSocketContext } from '../../context/SocketContext';
 import { BrowseView } from './BrowseView';
+import { ContinueCard } from './ContinueCard';
 import { SearchResults } from './SearchResults';
 import { PlaylistsView } from './PlaylistsView';
 import { SearchBar } from './SearchBar';
 import { useTrackSearch } from './useTrackSearch';
 import { History } from '../../pages/History';
 import { Stats } from '../../pages/Stats';
+import { AdminSettings } from '../../pages/AdminSettings';
 
 // Time-aware greeting
 function getGreeting() {
@@ -53,6 +55,8 @@ export function CenterPanel({
         return 'PLAY HISTORY';
       case 'stats':
         return 'DJ STATS';
+      case 'settings':
+        return 'SETTINGS';
       case 'playlists':
         return selectedPlaylist ? selectedPlaylist.name : 'PLAYLISTS';
       default:
@@ -96,6 +100,8 @@ export function CenterPanel({
         return <History addToQueue={addToQueue} historyVersion={historyVersion} />;
       case 'stats':
         return <Stats />;
+      case 'settings':
+        return user?.isAdmin ? <AdminSettings /> : null;
       case 'playlists':
         return (
           <PlaylistsView
@@ -108,7 +114,12 @@ export function CenterPanel({
           />
         );
       default:
-        return <BrowseView onViewChange={onViewChange} albums={albums} onLoadAlbum={loadAlbum} />;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <ContinueCard />
+            <BrowseView onViewChange={onViewChange} albums={albums} onLoadAlbum={loadAlbum} />
+          </div>
+        );
     }
   };
 
@@ -138,18 +149,7 @@ export function CenterPanel({
             flexShrink: 0
           }}
         >
-          Bot is not connected to a voice channel. Use{' '}
-          <code
-            style={{
-              background: 'rgba(0,0,0,0.2)',
-              padding: '1px 5px',
-              borderRadius: '4px',
-              fontSize: '12px'
-            }}
-          >
-            /join
-          </code>{' '}
-          in Discord.
+          Bot is not in a voice channel yet. It joins when you play something.
         </div>
       )}
 

@@ -18,16 +18,22 @@ import { QueueHeader } from './QueueHeader';
 import { EmptyQueue } from './EmptyQueue';
 
 /**
- * Get a unique identifier for a track (handles unresolved Spotify tracks)
+ * Unique ids for the tracks (handles unresolved Spotify tracks). The same song
+ * can be queued twice, so later copies get #2, #3, ... (React and dnd-kit
+ * need unique ids, or rows get duplicated or lost).
  */
-function getTrackId(track, index) {
-  if (track.url) {
-    return track.url;
-  }
-  if (track.spotifyData?.spotifyId) {
-    return `spotify:${track.spotifyData.spotifyId}`;
-  }
-  return `track:${index}:${track.title}`;
+function getTrackIds(tracks) {
+  const seen = new Map();
+  return tracks.map((track, index) => {
+    const base =
+      track.url ||
+      (track.spotifyData?.spotifyId
+        ? `spotify:${track.spotifyData.spotifyId}`
+        : `track:${index}:${track.title}`);
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
+  });
 }
 
 export function Queue({
@@ -41,6 +47,7 @@ export function Queue({
 }) {
   const [activeId, setActiveId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
+  const trackIds = getTrackIds(tracks);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -62,8 +69,8 @@ export function Queue({
     setActiveId(null);
 
     if (active.id !== over?.id) {
-      const oldIndex = tracks.findIndex((t, i) => getTrackId(t, i) === active.id);
-      const newIndex = tracks.findIndex((t, i) => getTrackId(t, i) === over.id);
+      const oldIndex = trackIds.indexOf(active.id);
+      const newIndex = trackIds.indexOf(over.id);
       onReorder(oldIndex, newIndex);
     }
   };
@@ -86,8 +93,8 @@ export function Queue({
       resolutionStats.resolving > 0 ||
       resolutionStats.pending > 0);
 
-  const activeTrack = activeId ? tracks.find((t, i) => getTrackId(t, i) === activeId) : null;
-  const activeIndex = activeId ? tracks.findIndex((t, i) => getTrackId(t, i) === activeId) : -1;
+  const activeIndex = activeId ? trackIds.indexOf(activeId) : -1;
+  const activeTrack = activeIndex >= 0 ? tracks[activeIndex] : null;
 
   const isEmpty = tracks.length === 0;
 
@@ -122,10 +129,7 @@ export function Queue({
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <SortableContext
-            items={tracks.map((t, i) => getTrackId(t, i))}
-            strategy={verticalListSortingStrategy}
-          >
+          <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
             <div
               className="flex-1 min-h-0 overflow-y-auto queue-list"
               style={{
@@ -136,7 +140,7 @@ export function Queue({
               aria-label="Queue items"
             >
               {tracks.map((track, index) => {
-                const trackId = getTrackId(track, index);
+                const trackId = trackIds[index];
                 return (
                   <QueueItem
                     key={trackId}

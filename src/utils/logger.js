@@ -1,5 +1,8 @@
+import { getRuntimeSetting } from '../shared/runtimeSettings.js';
+
 /**
- * Tiny level-gated logger. Level is read once from LOG_LEVEL (default "info").
+ * Tiny level-gated logger. Level comes from LOG_LEVEL (default "info") and can
+ * be changed at runtime from the admin settings.
  * Ordering: error > warn > info > debug. A message is emitted when its level is
  * at or above the configured threshold.
  *
@@ -9,17 +12,8 @@
  */
 const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
 
-function resolveThreshold() {
-  const configured = (process.env.LOG_LEVEL || 'info').toLowerCase();
-  return Object.prototype.hasOwnProperty.call(LEVELS, configured)
-    ? LEVELS[configured]
-    : LEVELS.info;
-}
-
-const threshold = resolveThreshold();
-
 function enabled(level) {
-  return LEVELS[level] <= threshold;
+  return LEVELS[level] <= LEVELS[getRuntimeSetting('logLevel')];
 }
 
 export const logger = {

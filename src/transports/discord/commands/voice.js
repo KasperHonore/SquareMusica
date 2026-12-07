@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { joinChannel, leaveChannel, getConnection, setChannelCache } from '../voiceManager.js';
 import { musicManager } from '../../../core/musicManager.js';
 import { logger } from '../../../utils/logger.js';
@@ -11,7 +12,7 @@ export async function handleJoin(interaction) {
   if (!voiceChannel) {
     return interaction.reply({
       content: 'You need to be in a voice channel!',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -35,7 +36,7 @@ export async function handleLeave(interaction) {
   if (!connection) {
     return interaction.reply({
       content: "I'm not in a voice channel!",
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 

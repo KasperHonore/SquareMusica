@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Sidebar } from './Sidebar';
+import { VoiceChannelPicker } from './VoiceChannelPicker';
+import { StartPlaylistPicker } from './StartPlaylistPicker';
 import { MusicNote } from '../icons';
 
 /**
@@ -184,6 +186,8 @@ export function AppLayout({
           <div className="flex-1 overflow-hidden flex flex-col min-h-0">{rightPanel}</div>
         </div>
       )}
+      <StartPlaylistPicker />
+      <VoiceChannelPicker />
     </div>
   );
 }

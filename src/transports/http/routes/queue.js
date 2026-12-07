@@ -4,6 +4,7 @@ import { musicManager } from '../../../core/musicManager.js';
 import { authMiddleware, optionalAuth } from '../middleware/auth.js';
 import { search } from '../../../integrations/youtube.js';
 import { isConnected } from '../../discord/voiceManager.js';
+import { ensureVoiceForPlayback } from '../../discord/autoJoin.js';
 import { resolveQuery } from '../../../services/trackResolver.js';
 import { db } from '../../../persistence/db.js';
 import { botEvents } from '../../../events/bus.js';
@@ -20,6 +21,7 @@ import {
   MAX_QUERY_LENGTH
 } from '../../../shared/queueHelpers.js';
 import { logger } from '../../../utils/logger.js';
+import { shuffled } from '../../../shared/shuffle.js';
 
 const router = Router();
 
@@ -62,6 +64,47 @@ function requireVoiceConnection(req, res, next) {
 }
 
 /**
+ * GET /api/queue/session - The user's saved "Continue" session (summary) or null
+ */
+router.get('/session', authMiddleware, (req, res) => {
+  res.json({ session: musicManager.getSessionSummary(req.user.discord_id) });
+});
+
+/**
+ * POST /api/queue/session/restore - Continue the saved session.
+ * Body: { replace = true, channelId? } (409 + channels to choose from, like POST /)
+ */
+router.post('/session/restore', authMiddleware, async (req, res) => {
+  const { replace = true, channelId } = req.body || {};
+  if (!musicManager.getSessionSummary(req.user.discord_id)) {
+    return res.status(404).json({ error: 'Nothing to continue' });
+  }
+
+  const voice = await ensureVoiceForPlayback({ discordId: req.user.discord_id, channelId });
+  if (voice.choose) {
+    return res.status(409).json({ error: 'Choose a voice channel', channels: voice.choose });
+  }
+  if (voice.error) {
+    return res.status(400).json({ error: voice.error });
+  }
+
+  try {
+    const userInfo = {
+      username: req.user.username,
+      id: req.user.discord_id,
+      avatar: req.user.avatar
+    };
+    await musicManager.restoreSession(req.user.discord_id, userInfo, {
+      replace: replace !== false
+    });
+    res.json({ success: true });
+  } catch (error) {
+    logger.error('Session restore error:', error);
+    res.status(500).json({ error: 'Failed to continue' });
+  }
+});
+
+/**
  * GET /api/queue - Get current queue
  */
 router.get('/', optionalAuth, (req, res) => {
@@ -75,8 +118,8 @@ router.get('/', optionalAuth, (req, res) => {
 /**
  * POST /api/queue - Add track to queue
  */
-router.post('/', authMiddleware, requireVoiceConnection, async (req, res) => {
-  const { query } = req.body;
+router.post('/', authMiddleware, async (req, res) => {
+  const { query, channelId, shuffle = false, replace = false } = req.body;
 
   if (!query) {
     return res.status(400).json({ error: 'Query is required' });
@@ -86,6 +129,16 @@ router.post('/', authMiddleware, requireVoiceConnection, async (req, res) => {
     return res
       .status(400)
       .json({ error: `Query must be a string of at most ${MAX_QUERY_LENGTH} characters` });
+  }
+
+  // Join a voice channel on the first play. With several occupied channels the
+  // caller gets them back and re-sends the request with channelId.
+  const voice = await ensureVoiceForPlayback({ discordId: req.user.discord_id, channelId });
+  if (voice.choose) {
+    return res.status(409).json({ error: 'Choose a voice channel', channels: voice.choose });
+  }
+  if (voice.error) {
+    return res.status(400).json({ error: voice.error });
   }
 
   try {
@@ -102,7 +155,12 @@ router.post('/', authMiddleware, requireVoiceConnection, async (req, res) => {
       return res.status(404).json({ error: resolveQueryErrorToMessage(error) });
     }
 
-    const { tracks, lazyResolution } = musicManager.addTracks(rawTracks, userInfo);
+    // replace: drop the current queue (and any remembered position) first.
+    if (replace === true) musicManager.stop();
+    const { tracks, lazyResolution } = musicManager.addTracks(
+      shuffle === true ? shuffled(rawTracks) : rawTracks,
+      userInfo
+    );
 
     const truncationNotice = formatTruncationNotice(truncation);
 

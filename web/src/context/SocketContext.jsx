@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useCallback } from 'react';
+import { createContext, useContext, useMemo, useCallback, useState } from 'react';
 import { useSocket } from '../hooks/useSocket';
 
 const SocketContext = createContext(null);
@@ -19,8 +19,7 @@ export function SocketProvider({ children }) {
     currentTrack,
     reorderQueue,
     removeFromQueue,
-    addToQueue,
-    playerControl
+    addToQueue
   } = socket;
 
   // Transform playlists from server format to component format (albums)
@@ -61,9 +60,14 @@ export function SocketProvider({ children }) {
     [currentTrack, currentIndex, removeFromQueue]
   );
 
+  // Playlist start waiting for "replace queue" or "add to queue": { album, shuffle }.
+  const [pendingStart, setPendingStart] = useState(null);
+
   // Load an album/playlist: queue its Spotify URL (or its individual tracks).
+  // shuffle: queue the tracks in random order. With a non-empty queue the user
+  // is asked whether to replace it or add to it (see StartPlaylistPicker).
   const loadAlbum = useCallback(
-    async (album) => {
+    async (album, { shuffle = false } = {}) => {
       if (!album.spotifyUrl) {
         if (album.tracks && album.tracks.length > 0) {
           album.tracks.forEach((track) => {
@@ -75,12 +79,30 @@ export function SocketProvider({ children }) {
         return;
       }
 
-      playerControl('stop');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      addToQueue(album.spotifyUrl);
+      if (queue.length === 0) {
+        addToQueue(album.spotifyUrl, { shuffle, replace: true });
+        return;
+      }
+      setPendingStart({ album, shuffle });
     },
-    [addToQueue, playerControl]
+    [addToQueue, queue.length]
   );
+
+  // mode: 'replace' | 'add'
+  const confirmStart = useCallback(
+    (mode) => {
+      if (pendingStart) {
+        addToQueue(pendingStart.album.spotifyUrl, {
+          shuffle: pendingStart.shuffle,
+          replace: mode === 'replace'
+        });
+      }
+      setPendingStart(null);
+    },
+    [addToQueue, pendingStart]
+  );
+
+  const cancelStart = useCallback(() => setPendingStart(null), []);
 
   const value = {
     ...socket,
@@ -88,7 +110,10 @@ export function SocketProvider({ children }) {
     upcomingTracks,
     reorderUpcoming,
     removeUpcoming,
-    loadAlbum
+    loadAlbum,
+    pendingStart,
+    confirmStart,
+    cancelStart
   };
 
   return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;

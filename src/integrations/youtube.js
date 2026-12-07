@@ -3,7 +3,9 @@ import { promisify } from 'util';
 import { PassThrough } from 'stream';
 import { existsSync } from 'fs';
 import { StreamType } from '@discordjs/voice';
+import ffmpegStatic from 'ffmpeg-static';
 import { logger } from '../utils/logger.js';
+import { getRuntimeSetting } from '../shared/runtimeSettings.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,47 +54,34 @@ function setCachedSearch(key, results) {
 // Cap concurrent yt-dlp metadata processes (search / getInfo / getPlaylist) so a
 // burst of requests can't spawn unbounded child processes. Long-lived playback
 // streams (getStream) are intentionally excluded; they are guarded by a watchdog.
-const MAX_METADATA_CONCURRENCY = (() => {
-  const n = parseInt(process.env.YT_DLP_MAX_CONCURRENCY, 10);
-  return Number.isNaN(n) || n < 1 ? 4 : n;
-})();
-
-// Watchdog timeout: kill a getStream yt-dlp that produces no output and never exits.
-const STREAM_START_TIMEOUT_MS = (() => {
-  const n = parseInt(process.env.YT_DLP_STREAM_TIMEOUT_MS, 10);
-  return Number.isNaN(n) || n < 1 ? 15_000 : n;
-})();
-
-// Bound the queue of callers waiting for a metadata slot. Without this, a stall
-// in yt-dlp could let waiters (and their pending requests/file descriptors) grow
-// without limit. Past the cap, new acquires are rejected so the caller returns an
-// error instead of piling up.
-const MAX_METADATA_WAITERS = (() => {
-  const n = parseInt(process.env.YT_DLP_MAX_QUEUE, 10);
-  return Number.isNaN(n) || n < 1 ? 50 : n;
-})();
+// Limits come from runtime settings (env var, overridable by an admin):
+// - ytDlpMaxConcurrency: concurrent metadata processes
+// - ytDlpStreamTimeoutMs: watchdog that kills a getStream yt-dlp producing no
+//   output and never exiting
+// - ytDlpMaxQueue: callers waiting for a metadata slot. Past the cap, new
+//   acquires are rejected so a yt-dlp stall can't pile up requests without limit.
+// - youtubePlaylistLimit: max videos imported from one YouTube playlist
 
 let activeMetadata = 0;
 const metadataWaiters = [];
 
 function acquireMetadataSlot() {
-  if (activeMetadata < MAX_METADATA_CONCURRENCY) {
+  if (activeMetadata < getRuntimeSetting('ytDlpMaxConcurrency')) {
     activeMetadata++;
     return Promise.resolve();
   }
-  if (metadataWaiters.length >= MAX_METADATA_WAITERS) {
+  if (metadataWaiters.length >= getRuntimeSetting('ytDlpMaxQueue')) {
     return Promise.reject(new Error('yt-dlp metadata queue is full; try again later'));
   }
   return new Promise((resolve) => metadataWaiters.push(resolve));
 }
 
 function releaseMetadataSlot() {
-  const next = metadataWaiters.shift();
-  if (next) {
-    // Hand the in-use slot directly to the next waiter.
-    next();
-  } else {
-    activeMetadata--;
+  activeMetadata--;
+  // The limit can change at runtime, so start as many waiters as it now allows.
+  while (metadataWaiters.length > 0 && activeMetadata < getRuntimeSetting('ytDlpMaxConcurrency')) {
+    activeMetadata++;
+    metadataWaiters.shift()();
   }
 }
 
@@ -129,6 +118,54 @@ function getYtDlpPath() {
 }
 
 const YT_DLP_PATH = getYtDlpPath();
+
+/**
+ * Update the yt-dlp binary in place (`yt-dlp -U`). YouTube changes often and a
+ * stale yt-dlp is the most common reason playback breaks, so this runs at startup
+ * and daily unless the ytDlpAutoUpdate setting is off; `force` (the admin's
+ * "update now") ignores that setting. Never throws: a failed update just keeps
+ * the current binary.
+ * @param {{ force?: boolean }} [options]
+ * @returns {Promise<{ ok: boolean, message: string }|null>} null when skipped
+ */
+export async function updateYtDlp({ force = false } = {}) {
+  if (!force && !getRuntimeSetting('ytDlpAutoUpdate')) return null;
+  try {
+    const { stdout } = await execFileAsync(YT_DLP_PATH, ['-U'], { timeout: 120_000 });
+    const lastLine = stdout.trim().split('\n').pop();
+    logger.info(`[yt-dlp] ${lastLine}`);
+    return { ok: true, message: lastLine };
+  } catch (error) {
+    logger.warn('[yt-dlp] Update failed, keeping current version:', error.message);
+    return { ok: false, message: error.message };
+  }
+}
+
+/**
+ * Stable thumbnail for a video. The links yt-dlp lists for playlist and search
+ * entries carry a signature (sqp/rs) that YouTube often answers with 404.
+ * @param {string} videoId
+ * @returns {string|null}
+ */
+export function videoThumbnail(videoId) {
+  return /^[\w-]{11}$/.test(videoId || '')
+    ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`
+    : null;
+}
+
+/**
+ * The same, from a watch URL; keeps the given thumbnail when the URL has no id.
+ * @param {{ url?: string, thumbnail?: string|null }} track
+ */
+export function withStableThumbnail(track) {
+  let id = null;
+  try {
+    id = new URL(track.url).searchParams.get('v');
+  } catch {
+    // not a URL
+  }
+  return { ...track, thumbnail: videoThumbnail(id) || track.thumbnail || null };
+}
 
 /**
  * Check if URL is a valid YouTube link
@@ -195,7 +232,7 @@ export async function search(query, limit = 5) {
           title: data.title || 'Unknown',
           url: `https://www.youtube.com/watch?v=${data.id}`,
           duration: data.duration || 0,
-          thumbnail: data.thumbnail || data.thumbnails?.[0]?.url || null,
+          thumbnail: videoThumbnail(data.id) || data.thumbnail || data.thumbnails?.[0]?.url || null,
           channel: data.channel || data.uploader || 'Unknown'
         };
       });
@@ -360,13 +397,14 @@ export async function getStream(url) {
     // Startup watchdog: if yt-dlp emits no data and hasn't exited within the
     // timeout, it is hung (e.g. waiting on a prompt) and would leak the process.
     // Kill it and surface an error so playback can fall back to the next track.
+    const timeoutMs = getRuntimeSetting('ytDlpStreamTimeoutMs');
     watchdog = setTimeout(() => {
       watchdog = null;
       logger.error(
-        `[Stream] yt-dlp produced no output within ${STREAM_START_TIMEOUT_MS}ms for ${url}; killing process`
+        `[Stream] yt-dlp produced no output within ${timeoutMs}ms for ${url}; killing process`
       );
       cleanup(new Error('yt-dlp stream startup timed out'));
-    }, STREAM_START_TIMEOUT_MS);
+    }, timeoutMs);
 
     // First byte means yt-dlp is healthy; stand the watchdog down.
     ytdlp.stdout.once('data', () => {
@@ -410,6 +448,67 @@ export async function getStream(url) {
   };
 }
 
+// Same ffmpeg @discordjs/voice uses: the bundled binary if present, else PATH.
+const FFMPEG_PATH = ffmpegStatic && existsSync(ffmpegStatic) ? ffmpegStatic : 'ffmpeg';
+
+/**
+ * Start a getStream() result at a later position. The audio is decoded by our
+ * own ffmpeg, which drops everything before `seconds` and emits raw PCM, so the
+ * player can still apply volume. yt-dlp streams from the start, so a far seek
+ * takes a moment while the skipped part is downloaded and discarded.
+ *
+ * @param {{ stream: import('stream').Readable, cleanup?: Function }} source
+ * @param {number} seconds - Start position
+ * @returns {{ stream: PassThrough, type: string, cleanup: Function }}
+ */
+export function seekStream(source, seconds) {
+  const ffmpeg = spawn(FFMPEG_PATH, [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    'pipe:0',
+    '-ss',
+    String(seconds),
+    '-f',
+    's16le',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    'pipe:1'
+  ]);
+  const stream = new PassThrough();
+  let cleanedUp = false;
+
+  const cleanup = (err) => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    try {
+      ffmpeg.kill('SIGKILL');
+    } catch {
+      // already exited
+    }
+    source.cleanup?.(err);
+    if (!stream.destroyed) stream.destroy(err || undefined);
+  };
+
+  // EPIPE once ffmpeg exits is expected; the source is torn down by cleanup.
+  ffmpeg.stdin.on('error', () => {});
+  source.stream.on('error', () => {});
+  source.stream.pipe(ffmpeg.stdin);
+  ffmpeg.stdout.pipe(stream);
+
+  ffmpeg.stderr.on('data', (data) => logger.error('[Seek] ffmpeg:', data.toString()));
+  ffmpeg.on('error', (error) => {
+    logger.error('[Seek] ffmpeg process error:', error);
+    cleanup(error);
+  });
+  stream.on('close', () => cleanup());
+
+  return { stream, type: StreamType.Raw, cleanup };
+}
+
 /**
  * Check if URL is a YouTube playlist
  * @param {string} url - URL to check
@@ -425,12 +524,53 @@ export function isPlaylist(url) {
 }
 
 /**
+ * Canonical playlist URL for any YouTube link that carries a playlist id,
+ * including watch?v=...&list=... links.
+ * @param {string} url
+ * @returns {string|null} https://www.youtube.com/playlist?list=<id>, or null
+ */
+export function normalizePlaylistUrl(url) {
+  if (!isValidUrl(url)) return null;
+  const list = new URL(url).searchParams.get('list');
+  return list && /^[\w-]+$/.test(list) ? `https://www.youtube.com/playlist?list=${list}` : null;
+}
+
+/**
+ * Name, thumbnail and video count of a playlist, without listing every video.
+ * @param {string} url - Playlist URL
+ * @returns {Promise<{ name: string, thumbnail: string|null, trackCount: number }|null>}
+ */
+export async function getPlaylistInfo(url) {
+  try {
+    const args = ['-J', '--flat-playlist', '--no-warnings', '--playlist-end', '1'];
+    if (process.env.YT_DLP_COOKIES) {
+      args.push('--cookies', process.env.YT_DLP_COOKIES);
+    }
+    args.push('--', url);
+
+    const { stdout } = await withMetadataSlot(() =>
+      execFileAsync(YT_DLP_PATH, args, { maxBuffer: 10 * 1024 * 1024 })
+    );
+    const data = JSON.parse(stdout);
+    const thumbnails = data.thumbnails?.length ? data.thumbnails : data.entries?.[0]?.thumbnails;
+    return {
+      name: data.title || 'YouTube playlist',
+      thumbnail: thumbnails?.at(-1)?.url || null,
+      trackCount: data.playlist_count || 0
+    };
+  } catch (error) {
+    logger.error('YouTube playlist info error:', error.message);
+    return null;
+  }
+}
+
+/**
  * Get all videos from a playlist
  * @param {string} url - Playlist URL
- * @param {number} limit - Max videos (default 50)
+ * @param {number} limit - Max videos (default: youtubePlaylistLimit setting)
  * @returns {Promise<Array>} Array of track objects
  */
-export async function getPlaylist(url, limit = 50) {
+export async function getPlaylist(url, limit = getRuntimeSetting('youtubePlaylistLimit')) {
   try {
     const args = [
       '--dump-json',
@@ -450,7 +590,9 @@ export async function getPlaylist(url, limit = 50) {
     args.push('--', url);
 
     const { stdout } = await withMetadataSlot(() =>
-      execFileAsync(YT_DLP_PATH, args, { maxBuffer: 10 * 1024 * 1024 })
+      execFileAsync(YT_DLP_PATH, args, {
+        maxBuffer: Math.max(10, Math.ceil(limit / 50)) * 1024 * 1024
+      })
     );
 
     const results = stdout
@@ -463,7 +605,7 @@ export async function getPlaylist(url, limit = 50) {
           title: data.title || 'Unknown',
           url: `https://www.youtube.com/watch?v=${data.id}`,
           duration: data.duration || 0,
-          thumbnail: data.thumbnail || data.thumbnails?.[0]?.url || null,
+          thumbnail: videoThumbnail(data.id) || data.thumbnail || data.thumbnails?.[0]?.url || null,
           channel: data.channel || data.uploader || 'Unknown'
         };
       });

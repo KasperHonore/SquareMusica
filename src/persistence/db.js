@@ -73,6 +73,7 @@ export class DatabaseManager {
     this.migrate();
     const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf8');
     this.db.exec(schema);
+    this.migratePlaylists();
     logger.info('[Database] Schema initialized successfully');
   }
 
@@ -122,6 +123,15 @@ export class DatabaseManager {
     this.db.exec(
       'CREATE INDEX IF NOT EXISTS idx_history_requested_by_id ON history(requested_by_id)'
     );
+  }
+
+  // Runs after schema.sql, so the playlists table always exists here.
+  migratePlaylists() {
+    const columns = this.db.pragma('table_info(playlists)');
+    if (!columns.some((col) => col.name === 'position')) {
+      this.db.exec('ALTER TABLE playlists ADD COLUMN position INTEGER');
+      logger.info('[Database] Migrated: added position to playlists table');
+    }
   }
 
   // User methods
@@ -644,8 +654,25 @@ export class DatabaseManager {
 
   // Playlist methods
   getPlaylists() {
-    const stmt = this.db.prepare('SELECT * FROM playlists ORDER BY created_at DESC');
+    const stmt = this.db.prepare(
+      'SELECT * FROM playlists ORDER BY position IS NOT NULL, position, created_at DESC'
+    );
     return stmt.all();
+  }
+
+  /**
+   * Store the sidebar order. ids not in the list keep their position.
+   * @param {string[]} ids - Playlist ids, first shown first
+   */
+  reorderPlaylists(ids) {
+    try {
+      const stmt = this.db.prepare('UPDATE playlists SET position = ? WHERE id = ?');
+      this.db.transaction(() => ids.forEach((id, index) => stmt.run(index, id)))();
+      return true;
+    } catch (error) {
+      logger.error('[Database] reorderPlaylists failed:', error.message);
+      return false;
+    }
   }
 
   createPlaylist(id, name, spotifyUrl, coverImage, createdBy) {
@@ -661,6 +688,17 @@ export class DatabaseManager {
     }
   }
 
+  renamePlaylist(id, name) {
+    try {
+      return (
+        this.db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(name, id).changes > 0
+      );
+    } catch (error) {
+      logger.error('[Database] renamePlaylist failed:', error.message);
+      return false;
+    }
+  }
+
   getPlaylistById(id) {
     const stmt = this.db.prepare('SELECT * FROM playlists WHERE id = ?');
     return stmt.get(id);
@@ -673,6 +711,100 @@ export class DatabaseManager {
       return result.changes > 0;
     } catch (error) {
       logger.error('[Database] deletePlaylist failed:', error.message);
+      return false;
+    }
+  }
+
+  getSetting(key) {
+    try {
+      const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+      return row ? row.value : null;
+    } catch (error) {
+      logger.error('[Database] getSetting failed:', error.message);
+      return null;
+    }
+  }
+
+  setSetting(key, value) {
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+        )
+        .run(key, String(value));
+      return true;
+    } catch (error) {
+      logger.error('[Database] setSetting failed:', error.message);
+      return false;
+    }
+  }
+
+  getUserSession(discordId) {
+    try {
+      const row = this.db
+        .prepare('SELECT data, saved_at FROM user_sessions WHERE discord_id = ?')
+        .get(discordId);
+      return row ? { ...JSON.parse(row.data), savedAt: row.saved_at } : null;
+    } catch (error) {
+      logger.error('[Database] getUserSession failed:', error.message);
+      return null;
+    }
+  }
+
+  setUserSession(discordId, data, savedAt) {
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO user_sessions (discord_id, data, saved_at) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at'
+        )
+        .run(discordId, JSON.stringify(data), savedAt);
+      return true;
+    } catch (error) {
+      logger.error('[Database] setUserSession failed:', error.message);
+      return false;
+    }
+  }
+
+  deleteUserSession(discordId) {
+    try {
+      this.db.prepare('DELETE FROM user_sessions WHERE discord_id = ?').run(discordId);
+      return true;
+    } catch (error) {
+      logger.error('[Database] deleteUserSession failed:', error.message);
+      return false;
+    }
+  }
+
+  getListCache(key) {
+    try {
+      const row = this.db.prepare('SELECT data, fetched_at FROM list_cache WHERE key = ?').get(key);
+      return row ? { data: JSON.parse(row.data), fetchedAt: row.fetched_at } : null;
+    } catch (error) {
+      logger.error('[Database] getListCache failed:', error.message);
+      return null;
+    }
+  }
+
+  setListCache(key, data, fetchedAt) {
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO list_cache (key, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at'
+        )
+        .run(key, JSON.stringify(data), fetchedAt);
+      return true;
+    } catch (error) {
+      logger.error('[Database] setListCache failed:', error.message);
+      return false;
+    }
+  }
+
+  deleteSetting(key) {
+    try {
+      this.db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+      return true;
+    } catch (error) {
+      logger.error('[Database] deleteSetting failed:', error.message);
       return false;
     }
   }

@@ -12,7 +12,9 @@ export const ServerEvents = {
   RESOLUTION_PROGRESS: 'resolution:progress',
   VOICE_CONTEXT: 'voice:context',
   HISTORY_CLEARED: 'history:cleared',
-  PLAYLISTS_UPDATE: 'playlists:update'
+  PLAYLISTS_UPDATE: 'playlists:update',
+  VOICE_CHOOSE: 'voice:choose',
+  SESSIONS_UPDATE: 'sessions:update'
 };
 
 // Events sent from clients to server
@@ -24,5 +26,8 @@ export const ClientEvents = {
   VOICE_JOIN: 'voice:join',
   VOICE_LEAVE: 'voice:leave',
   PLAYLIST_CREATE: 'playlist:create',
-  PLAYLIST_DELETE: 'playlist:delete'
+  PLAYLIST_DELETE: 'playlist:delete',
+  PLAYLIST_REORDER: 'playlist:reorder',
+  PLAYLIST_RENAME: 'playlist:rename',
+  SESSION_RESTORE: 'session:restore'
 };

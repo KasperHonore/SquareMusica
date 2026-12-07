@@ -20,6 +20,13 @@ export function Dashboard() {
     setActiveView('playlists');
   }, []);
 
+  // Navigating (e.g. "Playlists" in the sidebar) shows the overview, not the
+  // playlist that was open last.
+  const handleViewChange = useCallback((view) => {
+    setSelectedPlaylist(null);
+    setActiveView(view);
+  }, []);
+
   // Auto-dismiss error after 5 seconds
   useEffect(() => {
     if (error) {
@@ -155,12 +162,12 @@ export function Dashboard() {
       <AppLayout
         rightPanel={<RightPanel />}
         activeView={activeView}
-        onViewChange={setActiveView}
+        onViewChange={handleViewChange}
         onSelectPlaylist={handleSelectPlaylist}
       >
         <CenterPanel
           activeView={activeView}
-          onViewChange={setActiveView}
+          onViewChange={handleViewChange}
           selectedPlaylist={selectedPlaylist}
           onSelectPlaylist={handleSelectPlaylist}
           onClearSelectedPlaylist={() => setSelectedPlaylist(null)}

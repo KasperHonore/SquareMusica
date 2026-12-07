@@ -101,9 +101,36 @@ const NAV_ITEMS = [
   }
 ];
 
+// Only shown to admins (ADMIN_IDS on the server).
+const SETTINGS_ITEM = {
+  id: 'settings',
+  label: 'Settings',
+  icon: (
+    <svg
+      width="15"
+      height="15"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+    </svg>
+  )
+};
+
 export function Sidebar({ activeView = 'search', onViewChange, onSelectPlaylist }) {
   const { user, logout } = useAuth();
-  const { botInfo, albums, loadAlbum, deletePlaylist, createPlaylist } = useSocketContext();
+  const {
+    botInfo,
+    albums,
+    loadAlbum,
+    deletePlaylist,
+    createPlaylist,
+    reorderPlaylists,
+    renamePlaylist
+  } = useSocketContext();
 
   // Map old view IDs to new ones for backwards compat
   const resolvedView =
@@ -176,7 +203,7 @@ export function Sidebar({ activeView = 'search', onViewChange, onSelectPlaylist 
 
       {/* Navigation */}
       <nav style={{ display: 'flex', flexDirection: 'column', gap: '2px', flexShrink: 0 }}>
-        {NAV_ITEMS.map(({ id, label, icon }) => {
+        {(user?.isAdmin ? [...NAV_ITEMS, SETTINGS_ITEM] : NAV_ITEMS).map(({ id, label, icon }) => {
           const isActive = resolvedView === id;
           return (
             <button
@@ -236,6 +263,9 @@ export function Sidebar({ activeView = 'search', onViewChange, onSelectPlaylist 
           onDeleteAlbum={deletePlaylist}
           onCreateAlbum={createPlaylist}
           onSelectPlaylist={onSelectPlaylist}
+          onReorderAlbums={reorderPlaylists}
+          onRenameAlbum={renamePlaylist}
+          currentUser={user}
         />
       </div>
 

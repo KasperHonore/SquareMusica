@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { client } from './client.js';
 import { logger } from '../../utils/logger.js';
 
@@ -23,7 +24,7 @@ export function setupCommandHandler() {
       logger.error(`Error handling command ${interaction.commandName}:`, error);
       const reply = {
         content: 'There was an error executing this command.',
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       };
       if (interaction.replied || interaction.deferred) {
         await interaction.followUp(reply);

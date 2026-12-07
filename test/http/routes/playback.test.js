@@ -22,7 +22,9 @@ vi.mock('../../../src/core/musicManager.js', () => ({
     pause: vi.fn(() => true),
     skip: vi.fn(() => true),
     stop: vi.fn(() => true),
-    setLoop: vi.fn(() => true)
+    setLoop: vi.fn(() => true),
+    setVolume: vi.fn(() => true),
+    seek: vi.fn(async () => true)
   }
 }));
 vi.mock('../../../src/transports/http/middleware/auth.js', () => ({
@@ -126,5 +128,35 @@ describe('POST /api/player/:action validation', () => {
     expect(musicManager.pause).toHaveBeenCalledTimes(1);
     expect(musicManager.skip).toHaveBeenCalledTimes(1);
     expect(musicManager.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('dispatches a valid volume action', async () => {
+    const res = await post('volume', { value: 40 });
+
+    expect(res.status).toBe(200);
+    expect(musicManager.setVolume).toHaveBeenCalledWith(40);
+  });
+
+  it('rejects volume with a non-numeric value with 400 Invalid volume', async () => {
+    const res = await post('volume', { value: 'loud' });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid volume' });
+    expect(musicManager.setVolume).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a seek given as m:ss', async () => {
+    const res = await post('seek', { value: '1:30' });
+
+    expect(res.status).toBe(200);
+    expect(musicManager.seek).toHaveBeenCalledWith(90);
+  });
+
+  it('rejects seek with an invalid position with 400 Invalid position', async () => {
+    const res = await post('seek', { value: 'soon' });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid position' });
+    expect(musicManager.seek).not.toHaveBeenCalled();
   });
 });

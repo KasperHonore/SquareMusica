@@ -30,8 +30,16 @@ const { db } = await import('./persistence/db.js');
 const { getPlayer, getQueue } = await import('./services/playback.js');
 const { registerStatsRecorder } = await import('./services/statsRecorder.js');
 const { logger } = await import('./utils/logger.js');
+const { updateYtDlp } = await import('./integrations/youtube.js');
+const { initSettings } = await import('./services/settings.js');
+const { registerSlashCommands } =
+  await import('./transports/discord/commands/registerSlashCommands.js');
+const { startPlaylistRefresh, stopPlaylistRefresh } = await import('./services/listCache.js');
 
 const PORT = process.env.PORT || 3000;
+
+// Apply admin overrides saved from the web UI before anything reads a setting.
+initSettings();
 
 // Create HTTP server from Express app
 const httpServer = createServer(app);
@@ -54,8 +62,19 @@ getQueue();
 // Start servers
 async function start() {
   try {
+    // Keep yt-dlp current: now, then daily. Runs in the background so a slow
+    // download never delays startup.
+    void updateYtDlp();
+    setInterval(() => void updateYtDlp(), 24 * 60 * 60 * 1000).unref();
+
+    // Keep saved playlists' cached track lists current in the background.
+    startPlaylistRefresh();
+
     // Login to Discord
     await client.login(process.env.DISCORD_TOKEN);
+
+    // Keep slash commands in sync with this version (no manual `npm run register`).
+    void registerSlashCommands();
 
     // Start HTTP server
     httpServer.listen(PORT, () => {
@@ -72,6 +91,7 @@ async function start() {
 process.on('SIGINT', () => {
   logger.info('Shutting down...');
   shutdownSocketServer();
+  stopPlaylistRefresh();
   db.close();
   client.destroy();
   httpServer.close(() => {
@@ -83,6 +103,7 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   logger.info('Received SIGTERM, shutting down...');
   shutdownSocketServer();
+  stopPlaylistRefresh();
   db.close();
   client.destroy();
   httpServer.close(() => {

@@ -1,4 +1,4 @@
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, MessageFlags } from 'discord.js';
 
 export async function handleWebUI(interaction) {
   const webUrl = process.env.WEB_URL || 'http://localhost:5173';
@@ -13,5 +13,5 @@ export async function handleWebUI(interaction) {
         '• View and manage queue\n• Control playback\n• Search and add songs\n• Real-time updates'
     });
 
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }

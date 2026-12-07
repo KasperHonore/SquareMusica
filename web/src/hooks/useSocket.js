@@ -26,6 +26,10 @@ export function useSocket() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [botInfo, setBotInfo] = useState(null);
   const [playlists, setPlaylists] = useState([]);
+  // { query, channels } when the server asks which voice channel to join.
+  const [voiceChoice, setVoiceChoice] = useState(null);
+  // Bumped when saved "Continue" sessions change, so views refetch theirs.
+  const [sessionVersion, setSessionVersion] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -121,6 +125,14 @@ export function useSocket() {
       setError(err.message || 'An error occurred');
     });
 
+    newSocket.on('sessions:update', () => {
+      setSessionVersion((v) => v + 1);
+    });
+
+    newSocket.on('voice:choose', (choice) => {
+      setVoiceChoice(choice?.channels?.length ? choice : null);
+    });
+
     newSocket.on('notice', (n) => {
       setNotice(n?.message || null);
     });
@@ -133,8 +145,35 @@ export function useSocket() {
   }, [user]);
 
   const addToQueue = useCallback(
-    (query) => {
-      socket?.emit('queue:add', { query });
+    (query, options = {}) => {
+      socket?.emit('queue:add', { query, ...options });
+    },
+    [socket]
+  );
+
+  const chooseVoiceChannel = useCallback(
+    (channelId) => {
+      if (voiceChoice?.action === 'restore') {
+        socket?.emit('session:restore', { replace: voiceChoice.replace !== false, channelId });
+      } else if (voiceChoice) {
+        socket?.emit('queue:add', {
+          query: voiceChoice.query,
+          shuffle: voiceChoice.shuffle === true,
+          replace: voiceChoice.replace === true,
+          channelId
+        });
+      }
+      setVoiceChoice(null);
+    },
+    [socket, voiceChoice]
+  );
+
+  const cancelVoiceChoice = useCallback(() => setVoiceChoice(null), []);
+
+  // Continue the user's saved session. replace: false adds it after the queue.
+  const restoreSession = useCallback(
+    (replace = true) => {
+      socket?.emit('session:restore', { replace });
     },
     [socket]
   );
@@ -182,6 +221,20 @@ export function useSocket() {
     [socket]
   );
 
+  const reorderPlaylists = useCallback(
+    (ids) => {
+      socket?.emit('playlist:reorder', { ids });
+    },
+    [socket]
+  );
+
+  const renamePlaylist = useCallback(
+    (id, name) => {
+      socket?.emit('playlist:rename', { id, name });
+    },
+    [socket]
+  );
+
   const clearError = useCallback(() => {
     setError(null);
   }, []);
@@ -202,9 +255,14 @@ export function useSocket() {
     historyVersion,
     botInfo,
     playlists,
+    voiceChoice,
+    sessionVersion,
     error,
     notice,
     addToQueue,
+    chooseVoiceChannel,
+    cancelVoiceChoice,
+    restoreSession,
     removeFromQueue,
     reorderQueue,
     playerControl,
@@ -212,6 +270,8 @@ export function useSocket() {
     voiceLeave,
     createPlaylist,
     deletePlaylist,
+    reorderPlaylists,
+    renamePlaylist,
     clearError,
     clearNotice
   };

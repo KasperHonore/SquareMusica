@@ -12,8 +12,11 @@ import {
   handleQueueReorder,
   handlePlayerControl,
   handleVoiceJoin,
-  handleVoiceLeave
+  handleVoiceLeave,
+  handleSessionRestore
 } from './handlers.js';
+import { canDeletePlaylist, isIdList, parsePlaylistName } from '../../shared/playlistOwnership.js';
+import { isAdmin } from '../../shared/admin.js';
 
 let io;
 let progressInterval;
@@ -103,6 +106,7 @@ export function setupSocketServer(httpServer) {
     socket.on(ClientEvents.PLAYER_CONTROL, handlePlayerControl(socket));
     socket.on(ClientEvents.VOICE_JOIN, handleVoiceJoin(socket));
     socket.on(ClientEvents.VOICE_LEAVE, handleVoiceLeave(socket));
+    socket.on(ClientEvents.SESSION_RESTORE, handleSessionRestore(socket));
 
     // Playlist event handlers
     socket.on(ClientEvents.PLAYLIST_CREATE, ({ name, spotifyUrl, coverImage }) => {
@@ -115,12 +119,40 @@ export function setupSocketServer(httpServer) {
       }
     });
 
-    socket.on(ClientEvents.PLAYLIST_DELETE, ({ id }) => {
+    socket.on(ClientEvents.PLAYLIST_DELETE, ({ id } = {}) => {
+      const playlist = db.getPlaylistById(id);
+      if (!playlist) return;
+      if (!canDeletePlaylist(playlist, socket.user)) {
+        socket.emit('error', { message: 'Only the creator or an admin can delete this playlist.' });
+        return;
+      }
       const deleted = db.deletePlaylist(id);
       if (deleted) {
         logger.info(`[Playlist] Deleted ${id} by ${socket.user.username}`);
         broadcastPlaylistsUpdate();
       }
+    });
+
+    socket.on(ClientEvents.PLAYLIST_REORDER, ({ ids } = {}) => {
+      if (!isAdmin(socket.user)) {
+        socket.emit('error', { message: 'Only admins can reorder playlists.' });
+        return;
+      }
+      if (!isIdList(ids)) return;
+      if (db.reorderPlaylists(ids)) broadcastPlaylistsUpdate();
+    });
+
+    socket.on(ClientEvents.PLAYLIST_RENAME, ({ id, name } = {}) => {
+      if (!isAdmin(socket.user)) {
+        socket.emit('error', { message: 'Only admins can rename playlists.' });
+        return;
+      }
+      const newName = parsePlaylistName(name);
+      if (!newName) {
+        socket.emit('error', { message: 'Playlist name must be 1-100 characters.' });
+        return;
+      }
+      if (db.renamePlaylist(id, newName)) broadcastPlaylistsUpdate();
     });
 
     socket.on('disconnect', () => {
@@ -166,6 +198,13 @@ export function setupSocketServer(httpServer) {
           context ? `channel=${context.channelName}` : 'null'
         );
         io.emit(ServerEvents.VOICE_CONTEXT, context);
+      }
+    ],
+    [
+      // Saved "Continue" sessions changed; clients refetch their own.
+      'sessions:update',
+      () => {
+        io.emit(ServerEvents.SESSIONS_UPDATE);
       }
     ]
   ];

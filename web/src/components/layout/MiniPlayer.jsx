@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PlaybackControls } from '../right/PlaybackControls';
+import { VolumeControl } from './VolumeControl';
 import { MusicNote } from '../icons';
 import { useSocketContext } from '../../context/SocketContext';
 
@@ -8,7 +9,7 @@ import { useSocketContext } from '../../context/SocketContext';
  *
  * Always visible. Shows playback controls + voice join/leave.
  * ┌──────────────────────────────────────────────────────────────────┐
- * │ [Art] Title / Artist   🔁 ⏮ ▶ ⏭ ⏹  [progress]   Voice btn   │
+ * │ [Art] Title / Artist   🔁 ⏮ ▶ ⏭ ⏹  [progress]   🔊━━  Voice btn │
  * └──────────────────────────────────────────────────────────────────┘
  */
 export function MiniPlayer() {
@@ -18,6 +19,7 @@ export function MiniPlayer() {
   const duration = currentTrack?.duration || 0;
   const position = playerState?.position || 0;
   const progress = duration > 0 ? (position / duration) * 100 : 0;
+  const canSeek = duration > 0 && !!currentTrack;
 
   const isVoiceConnected = !!voiceContext;
   const channelName = voiceContext?.channelName;
@@ -89,30 +91,47 @@ export function MiniPlayer() {
         </div>
 
         {/* Center: PlaybackControls + progress */}
-        <div className="flex-1 flex flex-col items-center" style={{ gap: '5px' }}>
+        <div className="flex-1 flex flex-col items-center" style={{ gap: '1px' }}>
           <PlaybackControls playerState={playerState} onControl={playerControl} />
 
-          {/* Progress bar (visual only, no seek) */}
+          {/* Progress bar: click to seek (the padded wrapper is the hit area) */}
           <div
+            onClick={(e) => {
+              if (!canSeek) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const fraction = (e.clientX - rect.left) / rect.width;
+              playerControl('seek', Math.floor(Math.min(Math.max(fraction, 0), 0.99) * duration));
+            }}
+            title={canSeek ? 'Click to seek' : undefined}
             style={{
               width: '100%',
               maxWidth: '400px',
-              height: '2px',
-              backgroundColor: 'var(--color-bg-elevated)',
-              borderRadius: '2px'
+              padding: '4px 0',
+              cursor: canSeek ? 'pointer' : 'default'
             }}
           >
             <div
               style={{
-                width: `${Math.min(progress, 100)}%`,
-                height: '100%',
-                backgroundColor: 'var(--color-text-secondary)',
-                borderRadius: '2px',
-                transition: 'width 1s linear'
+                height: '2px',
+                backgroundColor: 'var(--color-bg-elevated)',
+                borderRadius: '2px'
               }}
-            />
+            >
+              <div
+                style={{
+                  width: `${Math.min(progress, 100)}%`,
+                  height: '100%',
+                  backgroundColor: 'var(--color-text-secondary)',
+                  borderRadius: '2px',
+                  transition: 'width 1s linear'
+                }}
+              />
+            </div>
           </div>
         </div>
+
+        {/* Right: Volume */}
+        <VolumeControl volume={playerState?.volume} onChange={(v) => playerControl('volume', v)} />
 
         {/* Right: Voice connection split pill */}
         <div

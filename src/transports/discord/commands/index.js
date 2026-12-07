@@ -1,7 +1,14 @@
 import { registerCommand } from '../commandHandler.js';
 import { logger } from '../../../utils/logger.js';
 import { handleJoin, handleLeave } from './voice.js';
-import { handlePlay, handlePause, handleResume, handleSkip, handleStop } from './playback.js';
+import {
+  handlePlay,
+  handleContinue,
+  handlePause,
+  handleResume,
+  handleSkip,
+  handleStop
+} from './playback.js';
 import {
   handleQueue,
   handleNowPlaying,
@@ -9,7 +16,7 @@ import {
   handleShuffle,
   handleClear
 } from './queue.js';
-import { handleLoop } from './settings.js';
+import { handleLoop, handleVolume, handleSeek } from './settings.js';
 import { handleWebUI } from './utility.js';
 
 export function registerAllCommands() {
@@ -19,6 +26,7 @@ export function registerAllCommands() {
 
   // Playback
   registerCommand('play', handlePlay);
+  registerCommand('continue', handleContinue);
   registerCommand('pause', handlePause);
   registerCommand('resume', handleResume);
   registerCommand('skip', handleSkip);
@@ -33,6 +41,8 @@ export function registerAllCommands() {
 
   // Settings
   registerCommand('loop', handleLoop);
+  registerCommand('volume', handleVolume);
+  registerCommand('seek', handleSeek);
 
   // Utility
   registerCommand('webui', handleWebUI);

@@ -73,8 +73,9 @@ EXPOSE 3000
 # Container-level health probe against the app's health endpoint.
 # Mirrors the docker-compose probe style (wget -q --spider) and gives the app a
 # generous start-period to boot Node + complete Discord login before checks count.
+# Uses PORT, so it still probes the app when it runs on another port.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD wget -q --spider http://localhost:3000/api/health || exit 1
+    CMD wget -q --spider "http://localhost:${PORT:-3000}/api/health" || exit 1
 
 # Start the application
 CMD ["node", "src/index.js"]

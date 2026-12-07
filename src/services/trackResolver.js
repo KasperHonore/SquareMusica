@@ -1,12 +1,15 @@
-import { search, getInfo, isValidUrl, isPlaylist, getPlaylist } from '../integrations/youtube.js';
+import { search, getInfo, isValidUrl, isPlaylist } from '../integrations/youtube.js';
 import {
   parseSpotifyUrl,
   getPublicTrack,
-  getPublicPlaylistTracks,
-  getPublicAlbumTracks,
   MAX_PLAYLIST_TRACKS,
   MAX_ALBUM_TRACKS
 } from '../integrations/spotify.js';
+import {
+  getYouTubePlaylistCached,
+  getSpotifyPlaylistCached,
+  getSpotifyAlbumCached
+} from './listCache.js';
 import { ResolutionManager } from './resolutionManager.js';
 import { logger } from '../utils/logger.js';
 
@@ -26,7 +29,7 @@ export async function resolveQuery(query, userInfo) {
       tracks: spotifyTracks,
       total,
       truncated
-    } = await getPublicPlaylistTracks(spotifyParsed.id);
+    } = await getSpotifyPlaylistCached(spotifyParsed.id);
     if (spotifyTracks.length === 0) {
       return { tracks: [], error: 'SPOTIFY_PLAYLIST_EMPTY', truncation: null };
     }
@@ -47,7 +50,7 @@ export async function resolveQuery(query, userInfo) {
   }
 
   if (spotifyParsed.type === 'album') {
-    const { tracks: albumTracks, total, truncated } = await getPublicAlbumTracks(spotifyParsed.id);
+    const { tracks: albumTracks, total, truncated } = await getSpotifyAlbumCached(spotifyParsed.id);
     if (albumTracks.length === 0) {
       return { tracks: [], error: 'SPOTIFY_ALBUM_EMPTY', truncation: null };
     }
@@ -57,7 +60,7 @@ export async function resolveQuery(query, userInfo) {
   }
 
   if (isPlaylist(query)) {
-    const tracks = await getPlaylist(query);
+    const tracks = await getYouTubePlaylistCached(query);
     if (tracks.length === 0) {
       return { tracks: [], error: 'PLAYLIST_EMPTY', truncation: null };
     }

@@ -7,6 +7,7 @@ import {
 } from '../discord/voiceManager.js';
 import { resolveQuery } from '../../services/trackResolver.js';
 import { client } from '../discord/client.js';
+import { ensureVoiceForPlayback } from '../discord/autoJoin.js';
 import {
   ensureVoiceConnected,
   resolveQueryErrorToMessage,
@@ -20,6 +21,9 @@ import {
   createStatsEvent,
   captureTrack
 } from '../../shared/statsEvents.js';
+import { parseVolume } from '../../shared/volume.js';
+import { parseTime } from '../../shared/parseTime.js';
+import { shuffled } from '../../shared/shuffle.js';
 import { logger } from '../../utils/logger.js';
 
 // Minimum interval (ms) between accepted events of a given type. Lightweight
@@ -90,6 +94,11 @@ function isThrottled(socket, key) {
   return false;
 }
 
+function forgetThrottle(socket, key) {
+  const userId = socket.user?.discord_id || socket.user?.id || 'anonymous';
+  lastEventAt.delete(`${userId}:${key}`);
+}
+
 /**
  * Check if bot is connected to voice channel
  * @param {Socket} socket - Socket.io socket instance
@@ -127,12 +136,11 @@ function emitAction(type, user, track, metadata = null) {
  * @returns {Function} Event handler
  */
 export function handleQueueAdd(socket) {
-  return async ({ query }) => {
+  return async ({ query, channelId, shuffle = false, replace = false } = {}) => {
     if (isThrottled(socket, 'queue:add')) {
       socket.emit('error', { message: 'You are adding tracks too quickly. Please slow down.' });
       return;
     }
-    if (!checkVoiceConnection(socket)) return;
 
     if (typeof query !== 'string' || query.length === 0) {
       socket.emit('error', { message: 'A search query is required.' });
@@ -140,6 +148,23 @@ export function handleQueueAdd(socket) {
     }
     if (query.length > MAX_QUERY_LENGTH) {
       socket.emit('error', { message: `Query must be at most ${MAX_QUERY_LENGTH} characters.` });
+      return;
+    }
+
+    // Join a voice channel on the first web play. With several occupied
+    // channels the client picks one and re-sends the query with channelId.
+    const voice = await ensureVoiceForPlayback({
+      discordId: socket.user?.discord_id,
+      channelId
+    });
+    if (voice.choose) {
+      // Picking a channel is not a new add; don't let it hit the throttle.
+      forgetThrottle(socket, 'queue:add');
+      socket.emit('voice:choose', { query, shuffle, replace, channels: voice.choose });
+      return;
+    }
+    if (voice.error) {
+      socket.emit('error', { message: voice.error });
       return;
     }
 
@@ -158,7 +183,9 @@ export function handleQueueAdd(socket) {
         return;
       }
 
-      musicManager.addTracks(rawTracks, userInfo);
+      // replace: drop the current queue (and any remembered position) first.
+      if (replace === true) musicManager.stop();
+      musicManager.addTracks(shuffle === true ? shuffled(rawTracks) : rawTracks, userInfo);
 
       // Tell the user when a large Spotify source was capped.
       const truncationNotice = formatTruncationNotice(truncation);
@@ -171,6 +198,52 @@ export function handleQueueAdd(socket) {
     } catch (err) {
       logger.error('Queue add error:', err);
       socket.emit('error', { message: 'Failed to add to the queue. Please try again.' });
+    }
+  };
+}
+
+/**
+ * Continue the user's saved session ("Continue" in the web UI).
+ * @param {Socket} socket - Socket.io socket instance
+ * @returns {Function} Event handler
+ */
+export function handleSessionRestore(socket) {
+  return async ({ replace = true, channelId } = {}) => {
+    if (isThrottled(socket, 'queue:add')) {
+      socket.emit('error', { message: 'Please wait a moment and try again.' });
+      return;
+    }
+    if (!musicManager.getSessionSummary(socket.user?.discord_id)) {
+      socket.emit('error', { message: 'Nothing to continue.' });
+      return;
+    }
+
+    const voice = await ensureVoiceForPlayback({
+      discordId: socket.user?.discord_id,
+      channelId
+    });
+    if (voice.choose) {
+      forgetThrottle(socket, 'queue:add');
+      socket.emit('voice:choose', { action: 'restore', replace, channels: voice.choose });
+      return;
+    }
+    if (voice.error) {
+      socket.emit('error', { message: voice.error });
+      return;
+    }
+
+    try {
+      const userInfo = {
+        username: socket.user?.username || 'Web User',
+        id: socket.user?.discord_id || null,
+        avatar: socket.user?.avatar || null
+      };
+      await musicManager.restoreSession(socket.user?.discord_id, userInfo, {
+        replace: replace !== false
+      });
+    } catch (err) {
+      logger.error('Session restore error:', err);
+      socket.emit('error', { message: 'Failed to continue. Please try again.' });
     }
   };
 }
@@ -258,6 +331,20 @@ export function handlePlayerControl(socket) {
             musicManager.setLoop(value);
           }
           break;
+        case 'volume':
+          if (parseVolume(value) === null) {
+            socket.emit('error', { message: 'Invalid volume' });
+            break;
+          }
+          musicManager.setVolume(value);
+          break;
+        case 'seek': {
+          const seconds = parseTime(value);
+          if (seconds === null || !(await musicManager.seek(seconds))) {
+            socket.emit('error', { message: 'Cannot seek to that position.' });
+          }
+          break;
+        }
         case 'shuffle':
           musicManager.shuffleQueue();
           // Acts on the queue as a whole, so no track is recorded.

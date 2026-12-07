@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Remove } from '../icons';
+import { Play, Remove, Shuffle } from '../icons';
 
 const CHIP_COLORS = ['#e8c87a', '#9b7fe8', '#7ec87a', '#e87a7a', '#7ac4e8', '#e8a87a'];
 
@@ -13,9 +13,26 @@ const CHIP_COLORS = ['#e8c87a', '#9b7fe8', '#7ec87a', '#e87a7a', '#7ac4e8', '#e8
  * - Staggered list animations (delay by index * 50ms)
  * - Marquee text for long names
  */
-export function AlbumItem({ album, index = 0, isLoading = false, onPlay, onDelete, onInspect }) {
+export function AlbumItem({
+  album,
+  index = 0,
+  isLoading = false,
+  onPlay,
+  onShuffle,
+  onDelete,
+  onRename,
+  onInspect
+}) {
   const [shouldScroll, setShouldScroll] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  // Name being edited (admins), or null when not editing.
+  const [draftName, setDraftName] = useState(null);
+
+  const saveName = () => {
+    const name = draftName?.trim();
+    if (name && name !== album.name) onRename?.(album.id, name);
+    setDraftName(null);
+  };
   const textRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -43,7 +60,13 @@ export function AlbumItem({ album, index = 0, isLoading = false, onPlay, onDelet
   }, [album.name]);
 
   const handleClick = (e) => {
-    if (!e.target.closest('.album-thumbnail') && !e.target.closest('.delete-button')) {
+    if (
+      draftName === null &&
+      !e.target.closest('.album-thumbnail') &&
+      !e.target.closest('.delete-button') &&
+      !e.target.closest('.rename-button') &&
+      !e.target.closest('.shuffle-button')
+    ) {
       onInspect?.(album);
     }
   };
@@ -156,21 +179,50 @@ export function AlbumItem({ album, index = 0, isLoading = false, onPlay, onDelet
       {/* Playlist info */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div ref={containerRef} style={{ overflow: 'hidden' }}>
-          <span
-            ref={textRef}
-            className={shouldScroll ? 'marquee-text should-scroll' : ''}
-            style={{
-              fontSize: '12px',
-              fontWeight: 500,
-              color: 'var(--color-text-primary)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              display: 'block'
-            }}
-          >
-            {album.name}
-          </span>
+          {draftName !== null ? (
+            <input
+              autoFocus
+              value={draftName}
+              maxLength={100}
+              aria-label="Playlist name"
+              onChange={(e) => setDraftName(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveName();
+                if (e.key === 'Escape') setDraftName(null);
+              }}
+              onBlur={saveName}
+              style={{
+                width: '100%',
+                fontSize: '12px',
+                fontWeight: 500,
+                padding: '1px 4px',
+                borderRadius: '4px',
+                border: '1px solid var(--color-accent)',
+                background: 'var(--color-bg-elevated)',
+                color: 'var(--color-text-primary)',
+                fontFamily: 'var(--font-body)',
+                outline: 'none'
+              }}
+            />
+          ) : (
+            <span
+              ref={textRef}
+              className={shouldScroll ? 'marquee-text should-scroll' : ''}
+              style={{
+                fontSize: '12px',
+                fontWeight: 500,
+                color: 'var(--color-text-primary)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                display: 'block'
+              }}
+            >
+              {album.name}
+            </span>
+          )}
         </div>
         <span
           style={{
@@ -182,8 +234,73 @@ export function AlbumItem({ album, index = 0, isLoading = false, onPlay, onDelet
         </span>
       </div>
 
+      {/* Shuffle play — visible on hover */}
+      {isHovered && onShuffle && draftName === null && (
+        <button
+          className="shuffle-button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onShuffle(album);
+          }}
+          disabled={isLoading}
+          title="Play shuffled"
+          aria-label={`Play playlist ${album.name} shuffled`}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'var(--color-text-muted)',
+            cursor: 'pointer',
+            padding: '3px',
+            borderRadius: '4px',
+            flexShrink: 0,
+            display: 'flex'
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-text-muted)')}
+        >
+          <Shuffle size={12} />
+        </button>
+      )}
+
+      {/* Rename button (admins) — visible on hover */}
+      {isHovered && onRename && draftName === null && (
+        <button
+          className="rename-button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setDraftName(album.name);
+          }}
+          title="Rename playlist"
+          aria-label={`Rename playlist ${album.name}`}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'var(--color-text-muted)',
+            cursor: 'pointer',
+            padding: '3px',
+            borderRadius: '4px',
+            flexShrink: 0,
+            display: 'flex'
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-accent)')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--color-text-muted)')}
+        >
+          <svg
+            width="12"
+            height="12"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
+          </svg>
+        </button>
+      )}
+
       {/* Delete button — visible on hover */}
-      {isHovered && (
+      {isHovered && onDelete && (
         <button
           className="delete-button"
           onClick={(e) => {

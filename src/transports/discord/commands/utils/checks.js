@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { isConnected } from '../../voiceManager.js';
 
 /**
@@ -9,7 +10,7 @@ export async function requireVoiceConnection(interaction) {
   if (!isConnected(interaction.guildId)) {
     await interaction.reply({
       content: "I'm not in a voice channel! Use `/join` to add me first.",
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
     return false;
   }

@@ -1,4 +1,4 @@
-import { EmbedBuilder } from 'discord.js';
+import { EmbedBuilder, MessageFlags } from 'discord.js';
 import { musicManager } from '../../../core/musicManager.js';
 import { getPlayer, getQueue } from '../../../services/playback.js';
 import { requireVoiceConnection } from './utils/checks.js';
@@ -32,7 +32,7 @@ export async function handleQueue(interaction) {
   if (tracks.length === 0) {
     return interaction.reply({
       content: 'The queue is empty.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -70,7 +70,7 @@ export async function handleNowPlaying(interaction) {
   if (!track) {
     return interaction.reply({
       content: 'Nothing is playing right now.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -107,7 +107,7 @@ export async function handleRemove(interaction) {
   if (position < 0 || position >= q.length) {
     return interaction.reply({
       content: 'Invalid position.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -130,7 +130,7 @@ export async function handleShuffle(interaction) {
   if (q.length < 2) {
     return interaction.reply({
       content: 'Not enough tracks to shuffle.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 

@@ -492,7 +492,7 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {tracks.map((track, index) => (
             <div
-              key={track.spotifyId || index}
+              key={`${index}:${track.spotifyId}`}
               style={{
                 display: 'flex',
                 alignItems: 'center',

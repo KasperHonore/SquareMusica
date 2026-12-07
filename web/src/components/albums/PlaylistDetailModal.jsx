@@ -468,7 +468,7 @@ export function PlaylistDetailModal({ isOpen, onClose, playlist, onAddTrack, onA
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {tracks.map((track, index) => (
                 <div
-                  key={track.spotifyId || index}
+                  key={`${index}:${track.spotifyId}`}
                   style={{
                     display: 'flex',
                     alignItems: 'center',

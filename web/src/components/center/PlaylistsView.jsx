@@ -177,7 +177,13 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
     setError('');
     setIsLoading(true);
 
-    fetch(`/api/playlists/${playlist.id}/tracks`, { credentials: 'include' })
+    // A slow (uncached) response for the previously opened playlist must not
+    // overwrite this one, so the old request is aborted on switch.
+    const controller = new AbortController();
+    fetch(`/api/playlists/${playlist.id}/tracks`, {
+      credentials: 'include',
+      signal: controller.signal
+    })
       .then((res) => {
         if (!res.ok)
           return res.json().then((d) => {
@@ -186,8 +192,13 @@ function PlaylistDetailView({ playlist, onBack, onAddToQueue }) {
         return res.json();
       })
       .then((data) => setTracks(data.tracks || []))
-      .catch((err) => setError(err.message))
-      .finally(() => setIsLoading(false));
+      .catch((err) => {
+        if (err.name !== 'AbortError') setError(err.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
   }, [playlist?.id]);
 
   // replace: true plays now instead of the current queue; false appends.
